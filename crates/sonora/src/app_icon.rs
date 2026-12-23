@@ -252,7 +252,7 @@ fn rasterize_svg(svg: &str, size: u32) -> Option<Vec<u8>> {
     );
     // Un-premultiply for standard straight RGBA8 (works cleanly with tray-icon and BGRA HICON).
     let mut out = pixmap.data().to_vec();
-    for px in out.chunks_exact_mut(4) {
+    for px in out.as_chunks_mut::<4>().0 {
         let a = px[3] as u32;
         if a > 0 && a < 255 {
             px[0] = ((px[0] as u32 * 255) / a).min(255) as u8;
@@ -280,7 +280,12 @@ fn hicon_from_rgba(rgba: &[u8], size: u32) -> Option<HICON> {
         let mut bits = std::ptr::null_mut();
         let colour = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
         let dst = std::slice::from_raw_parts_mut(bits as *mut u8, (size * size * 4) as usize);
-        for (src, out) in rgba.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
+        for (src, out) in rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(dst.as_chunks_mut::<4>().0)
+        {
             out[0] = src[2];
             out[1] = src[1];
             out[2] = src[0];

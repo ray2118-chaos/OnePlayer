@@ -305,7 +305,7 @@ pub fn install(cx: &mut App) {
     cx.observe(&ticks, |_, cx| publish(cx)).detach();
     cx.observe(&lyrics, |_, cx| publish(cx)).detach();
     cx.observe(&library, |_, cx| publish(cx)).detach();
-    cx.observe_global::<ui::Theme>(|cx| publish(cx)).detach();
+    cx.observe_global::<ui::Theme>(publish).detach();
 
     cx.on_app_quit(|cx| {
         #[cfg(windows)]
@@ -354,7 +354,7 @@ fn ensure_cover_loaded(cx: &mut App) {
     };
     let http = cx.http_client();
     let io = Io::global(cx);
-    let cover_url = url.clone();
+    let cover_url = url;
     let task = cx.spawn(async move |cx| {
         let loaded = cx
             .background_executor()
@@ -1001,6 +1001,9 @@ mod win {
         }
     }
 
+    /// `(bright_rgb, dim_rgb, sweep_fraction)` for karaoke line sweep tinting.
+    type SweepColors = ((u8, u8, u8), (u8, u8, u8), f32);
+
     /// Cached rasterized luminance mask for one string so 60 FPS karaoke sweep never calls
     /// `DrawTextW` per frame!
     #[derive(Default)]
@@ -1103,7 +1106,7 @@ mod win {
             dst_x: i32,
             dst_y_base: i32,
             solid_rgb: (u8, u8, u8),
-            sweep: Option<((u8, u8, u8), (u8, u8, u8), f32)>,
+            sweep: Option<SweepColors>,
             feather_px: f32,
             offset_y: i32,
             opacity: f32,
@@ -1278,9 +1281,9 @@ mod win {
         fn get_or_render(&mut self, name: &'static str, size: u32) -> Option<&(u32, Vec<u8>)> {
             let s = size.clamp(8, 64);
             let key = (name, s);
-            if !self.entries.contains_key(&key) {
+            if let std::collections::hash_map::Entry::Vacant(e) = self.entries.entry(key) {
                 let alpha = render_svg_alpha(name, s)?;
-                self.entries.insert(key, (s, alpha));
+                e.insert((s, alpha));
             }
             self.entries.get(&key)
         }
@@ -1379,7 +1382,7 @@ mod win {
         );
         let data = pixmap.data();
         let mut alpha = Vec::with_capacity((size * size) as usize);
-        for chunk in data.chunks_exact(4) {
+        for chunk in data.as_chunks::<4>().0 {
             alpha.push(chunk[3]);
         }
         Some(alpha)
