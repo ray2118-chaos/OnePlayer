@@ -36,6 +36,12 @@ const LYRICS_TIMEOUT: Duration = Duration::from_secs(8);
 /// Supported audio extensions checked for format-aware duplicate detection.
 const KNOWN_EXTS: &[&str] = &["m4a", "opus", "webm", "mp3", "flac", "ogg"];
 
+/// A downloader plus an optional matching API (set when bridging through YouTube Music).
+type DownloadTarget = (
+    std::sync::Arc<dyn YtDlpDownloads>,
+    Option<std::sync::Arc<dyn music::MusicApi>>,
+);
+
 /// Raised when a file download starts, progresses, stops, finishes, or when yt-dlp status changes.
 pub struct FileDownloadsChanged;
 
@@ -129,7 +135,7 @@ impl FileDownloads {
     ) -> Self {
         cx.subscribe(&session, |this, _, event, cx| match event {
             SessionEvent::SignedOut => this.stop_all(cx),
-            SessionEvent::SignedIn { .. } => {
+            SessionEvent::SignedIn => {
                 this.refresh_status_inner(true, cx);
             }
             _ => {}
@@ -308,13 +314,7 @@ impl FileDownloads {
             || (session.provider_slug().is_some() && session.guest_downloader("youtube").is_some())
     }
 
-    fn downloader(
-        &self,
-        cx: &App,
-    ) -> Option<(
-        std::sync::Arc<dyn YtDlpDownloads>,
-        Option<std::sync::Arc<dyn music::MusicApi>>,
-    )> {
+    fn downloader(&self, cx: &App) -> Option<DownloadTarget> {
         let session = self.session.read(cx);
         if let Some(native) = session
             .features_of(Shelf::Streaming)
@@ -398,7 +398,7 @@ impl FileDownloads {
                 Toasts::post(
                     Toast::new(Outcome::Failed, "toast-file-download-failed")
                         .single_line()
-                        .name(track.name.clone())
+                        .name(track.name)
                         .detail(detail),
                     cx,
                 );
