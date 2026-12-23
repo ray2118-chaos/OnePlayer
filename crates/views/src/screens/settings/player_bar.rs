@@ -277,7 +277,7 @@ impl SettingsView {
         let settings = self.settings.read(cx);
         let hex = settings.taskbar_strip_visualizer_custom_color().to_owned();
         let enabled = settings.taskbar_strip() && settings.taskbar_strip_visualizer();
-        let swatch_color = parse_hex_hsla(&hex).unwrap_or(cx.theme().primary);
+        let swatch_color = parse_hex_hsla(&hex).unwrap_or_else(|| cx.theme().primary);
         const SWATCHES: [&str; 8] = [
             "#1db954", // Spotify green
             "#ff3b30", // YouTube red
@@ -297,7 +297,7 @@ impl SettingsView {
                 .gap_2()
                 .when(!enabled, |this| this.opacity(0.5))
                 .children(SWATCHES.iter().enumerate().map(|(i, code)| {
-                    let fill = parse_hex_hsla(code).unwrap_or(cx.theme().primary);
+                    let fill = parse_hex_hsla(code).unwrap_or_else(|| cx.theme().primary);
                     let selected = settings.taskbar_strip_visualizer_color()
                         == TaskbarVisualizerColor::Custom
                         && hex.eq_ignore_ascii_case(code);
@@ -695,7 +695,8 @@ fn stroke(width: f32, thickness: Pixels, fill: Hsla, radius: Pixels) -> Div {
 
 /// Parses `#RRGGBB` or `RRGGBB` into an `Hsla` color for the custom visualizer swatch preview.
 fn parse_hex_hsla(hex: &str) -> Option<Hsla> {
-    let raw = hex.trim().strip_prefix('#').unwrap_or(hex.trim());
+    let trimmed = hex.trim();
+    let raw = trimmed.strip_prefix('#').unwrap_or(trimmed);
     if raw.len() != 6 {
         return None;
     }

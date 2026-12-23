@@ -634,7 +634,8 @@ fn build_snapshot(cx: &mut App) -> StripSnapshot {
 }
 
 fn parse_hex_rgb(hex: &str) -> Option<(u8, u8, u8)> {
-    let raw = hex.trim().strip_prefix('#').unwrap_or(hex.trim());
+    let trimmed = hex.trim();
+    let raw = trimmed.strip_prefix('#').unwrap_or(trimmed);
     if raw.len() != 6 {
         return None;
     }

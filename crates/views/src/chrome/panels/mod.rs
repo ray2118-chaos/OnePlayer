@@ -1261,13 +1261,13 @@ pub(crate) fn control(
     let glyph = tool.icon_for(cx);
     let progress = tool.progress(cx);
     let base = match (progress, glyph == icon(item) && key == label(item)) {
-        (None, true) => face(item, slot, variant, id.clone(), cx),
-        (None, false) => custom_face(slot, variant, id.clone(), key, Some(glyph), None, cx),
+        (None, true) => face(item, slot, variant, id, cx),
+        (None, false) => custom_face(slot, variant, id, key, Some(glyph), None, cx),
         (Some(done), _) => {
             let theme = *cx.theme();
             let ring =
                 ArrowRing::new(SharedString::from(format!("{id}-ring")), done).color(theme.primary);
-            custom_face(slot, variant, id.clone(), key, None, Some(ring), cx)
+            custom_face(slot, variant, id, key, None, Some(ring), cx)
         }
     };
     let button = lit(item, slot, base, cx)
