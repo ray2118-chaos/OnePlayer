@@ -597,8 +597,7 @@ impl ItemMenu {
                         reposts.update(cx, |reposts, cx| reposts.toggle(&id, cx));
                     })
             });
-        let save_file = (!many
-            || tracks.iter().any(|track| track.provider_id().is_some()))
+        let save_file = (!many || tracks.iter().any(|track| track.provider_id().is_some()))
             .then(|| save_file_item(tracks, shelf, cx))
             .flatten();
         let tiles = track_tiles(tracks, &ids, shelf, imported, pinnable, cx);
@@ -641,41 +640,37 @@ fn save_file_item(tracks: &[Track], shelf: Shelf, cx: &App) -> Option<MenuItem> 
         let id = track.provider_id()?.to_owned();
         let files = file_downloads.read(cx);
         let active = files.running(&id) || files.queued(&id);
-        let existing = (!active)
-            .then(|| files.existing_path(&track, cx))
-            .flatten();
+        let existing = (!active).then(|| files.existing_path(&track, cx)).flatten();
         let (label, icon) = match (active, existing.is_some()) {
             (true, _) => (t!("download-cancel"), "icons/download.svg"),
             (false, true) => (t!("download-open"), "icons/folder.svg"),
             (false, false) => (t!("download-title"), "icons/download.svg"),
         };
-        return Some(
-            MenuItem::new("save-audio-file", label)
-                .icon(icon)
-                .on_click(move |_, _, cx| {
-                    if let Some(path) = &existing {
-                        #[cfg(windows)]
+        return Some(MenuItem::new("save-audio-file", label).icon(icon).on_click(
+            move |_, _, cx| {
+                if let Some(path) = &existing {
+                    #[cfg(windows)]
+                    {
+                        let mut cmd = std::process::Command::new("explorer.exe");
+                        cmd.arg("/select,").arg(path);
+                        if cmd.spawn().is_err()
+                            && let Some(parent) = path.parent()
                         {
-                            let mut cmd = std::process::Command::new("explorer.exe");
-                            cmd.arg("/select,").arg(path);
-                            if cmd.spawn().is_err()
-                                && let Some(parent) = path.parent()
-                            {
-                                let _ = open::that_detached(parent);
-                            }
+                            let _ = open::that_detached(parent);
                         }
-                        #[cfg(not(windows))]
-                        {
-                            let target = path.parent().unwrap_or(path);
-                            if let Err(error) = open::that_detached(target) {
-                                log::warn!("downloads: cannot open {}: {error:#}", target.display());
-                            }
-                        }
-                        return;
                     }
-                    file_downloads.update(cx, |files, cx| files.toggle(&track, cx));
-                }),
-        );
+                    #[cfg(not(windows))]
+                    {
+                        let target = path.parent().unwrap_or(path);
+                        if let Err(error) = open::that_detached(target) {
+                            log::warn!("downloads: cannot open {}: {error:#}", target.display());
+                        }
+                    }
+                    return;
+                }
+                file_downloads.update(cx, |files, cx| files.toggle(&track, cx));
+            },
+        ));
     }
     let batch: Vec<Track> = tracks
         .iter()
@@ -687,11 +682,14 @@ fn save_file_item(tracks: &[Track], shelf: Shelf, cx: &App) -> Option<MenuItem> 
     }
     let count = batch.len();
     Some(
-        MenuItem::new("save-audio-files", t!("menu-save-audio-files", count = count))
-            .icon("icons/download.svg")
-            .on_click(move |_, _, cx| {
-                file_downloads.update(cx, |files, cx| files.queue_tracks(&batch, cx));
-            }),
+        MenuItem::new(
+            "save-audio-files",
+            t!("menu-save-audio-files", count = count),
+        )
+        .icon("icons/download.svg")
+        .on_click(move |_, _, cx| {
+            file_downloads.update(cx, |files, cx| files.queue_tracks(&batch, cx));
+        }),
     )
 }
 

@@ -348,13 +348,8 @@ pub enum DownloadFormat {
 }
 
 impl DownloadFormat {
-    pub const ALL: &'static [Self] = &[
-        Self::M4a,
-        Self::Opus,
-        Self::Mp3,
-        Self::Flac,
-        Self::Original,
-    ];
+    pub const ALL: &'static [Self] =
+        &[Self::M4a, Self::Opus, Self::Mp3, Self::Flac, Self::Original];
 
     /// The stable id saved in `settings.toml`.
     pub fn id(self) -> &'static str {

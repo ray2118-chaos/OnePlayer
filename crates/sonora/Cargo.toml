@@ -37,7 +37,6 @@ subsonic.workspace = true
 tidal.workspace = true
 youtube.workspace = true
 state.workspace = true
-sound.workspace = true
 storage.workspace = true
 input.workspace = true
 router.workspace = true
@@ -86,6 +85,7 @@ raw-window-handle.workspace = true
 [target.'cfg(windows)'.dependencies]
 raw-window-handle.workspace = true
 resvg.workspace = true
+sound.workspace = true
 widestring.workspace = true
 windows = { workspace = true, features = [
     "Win32_System_Variant",

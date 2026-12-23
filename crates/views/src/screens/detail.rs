@@ -896,18 +896,16 @@ impl DetailView {
             if !batch.is_empty() {
                 let count = batch.len();
                 let file_downloads = sonora.file_downloads.clone();
-                menu = menu
-                    .item(MenuItem::separator("download-files-sep"))
-                    .item(
-                        MenuItem::new(
-                            "save-collection-audio-files",
-                            t!("menu-save-audio-files", count = count),
-                        )
-                        .icon("icons/download.svg")
-                        .on_click(move |_, _, cx| {
-                            file_downloads.update(cx, |files, cx| files.queue_tracks(&batch, cx));
-                        }),
-                    );
+                menu = menu.item(MenuItem::separator("download-files-sep")).item(
+                    MenuItem::new(
+                        "save-collection-audio-files",
+                        t!("menu-save-audio-files", count = count),
+                    )
+                    .icon("icons/download.svg")
+                    .on_click(move |_, _, cx| {
+                        file_downloads.update(cx, |files, cx| files.queue_tracks(&batch, cx));
+                    }),
+                );
             }
         }
         Some(menu)

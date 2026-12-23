@@ -348,9 +348,8 @@ async fn run_download(
     let said = said_task.await.unwrap_or_default();
 
     if status.success() {
-        let candidate = saved.or_else(|| {
-            expected_ext.map(|ext| parent.join(format!("{file_stem}.{ext}")))
-        });
+        let candidate =
+            saved.or_else(|| expected_ext.map(|ext| parent.join(format!("{file_stem}.{ext}"))));
         if let Some(path) = candidate {
             match tokio::fs::metadata(&path).await {
                 Ok(meta) if meta.len() > 0 => {
@@ -388,10 +387,7 @@ fn format_args(format: DownloadFormat, force_transcode: bool) -> Vec<&'static st
                     "m4a",
                 ]
             } else {
-                vec![
-                    "-f",
-                    "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]",
-                ]
+                vec!["-f", "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]"]
             }
         }
         DownloadFormat::Opus => vec![
@@ -454,9 +450,7 @@ async fn cleanup_partials(folder: &Path, file_stem: &str) {
         }
         let remainder = &name[file_stem.len()..];
         let is_temp = remainder.starts_with('.')
-            && (name.ends_with(".part")
-                || name.ends_with(".ytdl")
-                || remainder.contains(".temp."));
+            && (name.ends_with(".part") || name.ends_with(".ytdl") || remainder.contains(".temp."));
         if is_temp {
             let _ = tokio::fs::remove_file(entry.path()).await;
         }
@@ -550,8 +544,9 @@ async fn check_latest_update() -> Result<YtDlpUpdate> {
 /// Downloads the official yt-dlp asset for this platform, verifies its SHA-256 against
 /// `SHA2-256SUMS`, writes it atomically into Sonora's data directory, and records its version.
 async fn install_managed() -> Result<String> {
-    let asset = release_asset()
-        .context("no official yt-dlp binary is published for this platform; install yt-dlp on PATH")?;
+    let asset = release_asset().context(
+        "no official yt-dlp binary is published for this platform; install yt-dlp on PATH",
+    )?;
 
     let client = http_client(DOWNLOAD_TIMEOUT)?;
     let sums_url = format!("{LATEST_DOWNLOAD}/SHA2-256SUMS");
@@ -582,7 +577,10 @@ async fn install_managed() -> Result<String> {
         .context("cannot read the yt-dlp download")?;
 
     if bytes.is_empty() || bytes.len() > MAX_BINARY_BYTES {
-        bail!("downloaded yt-dlp binary has an unexpected size ({} bytes)", bytes.len());
+        bail!(
+            "downloaded yt-dlp binary has an unexpected size ({} bytes)",
+            bytes.len()
+        );
     }
 
     let actual_sha = hex_sha256(&bytes);
@@ -619,7 +617,10 @@ async fn install_managed() -> Result<String> {
         .unwrap_or_else(|| "unknown".to_owned());
     let _ = tokio::fs::write(dir.join("version.txt"), format!("{version}\n")).await;
     let _ = tokio::fs::write(dir.join("sha256.txt"), format!("{actual_sha}\n")).await;
-    log::info!("yt-dlp: installed managed build {version} at {}", target.display());
+    log::info!(
+        "yt-dlp: installed managed build {version} at {}",
+        target.display()
+    );
     Ok(version)
 }
 
@@ -725,8 +726,9 @@ fn deno_asset() -> Option<&'static str> {
 
 /// Downloads the official Deno JS runtime zip into Sonora's managed tool folder and extracts it.
 async fn install_managed_deno() -> Result<String> {
-    let asset = deno_asset()
-        .context("no official Deno build is published for this platform; install Deno or Node.js on PATH")?;
+    let asset = deno_asset().context(
+        "no official Deno build is published for this platform; install Deno or Node.js on PATH",
+    )?;
     let url = format!("https://github.com/denoland/deno/releases/latest/download/{asset}");
     let client = http_client(DOWNLOAD_TIMEOUT)?;
     let bytes = client
@@ -802,7 +804,10 @@ async fn install_managed_deno() -> Result<String> {
     let version = probe_command(&target, &["--version"])
         .await
         .unwrap_or_else(|| "installed".to_owned());
-    log::info!("yt-dlp: installed managed Deno ({version}) at {}", target.display());
+    log::info!(
+        "yt-dlp: installed managed Deno ({version}) at {}",
+        target.display()
+    );
     Ok(version)
 }
 
@@ -990,9 +995,7 @@ mod tests {
     #[test]
     fn parses_sha256_sums_with_and_without_binary_marker() {
         let hash = "a".repeat(64);
-        let sums = format!(
-            "0123  other_file\n{hash}  *yt-dlp.exe\n"
-        );
+        let sums = format!("0123  other_file\n{hash}  *yt-dlp.exe\n");
         assert_eq!(parse_sha256_sum(&sums, "yt-dlp.exe"), Some(hash));
         assert_eq!(parse_sha256_sum(&sums, "missing.exe"), None);
     }

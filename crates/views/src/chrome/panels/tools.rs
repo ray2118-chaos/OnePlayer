@@ -561,15 +561,11 @@ impl Tool for Download {
             return;
         };
         let file_downloads = sonora.file_downloads.clone();
-        let active = track
-            .provider_id()
-            .is_some_and(|id| {
-                let files = file_downloads.read(cx);
-                files.running(id) || files.queued(id)
-            });
-        if !active
-            && let Some(existing) = file_downloads.read(cx).existing_path(&track, cx)
-        {
+        let active = track.provider_id().is_some_and(|id| {
+            let files = file_downloads.read(cx);
+            files.running(id) || files.queued(id)
+        });
+        if !active && let Some(existing) = file_downloads.read(cx).existing_path(&track, cx) {
             reveal_in_folder(&existing);
             return;
         }

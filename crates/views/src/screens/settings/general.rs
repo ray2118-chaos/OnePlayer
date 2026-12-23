@@ -297,21 +297,24 @@ impl SettingsView {
                 })
                 .child(picker)
                 .child(choose)
-                .when(chosen != AppIconPreset::Default || custom_path.is_some(), |this| {
-                    this.child(
-                        Button::new("app-icon-reset")
-                            .label(t!("settings-download-folder-reset"))
-                            .small()
-                            .ghost()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.settings.update(cx, |settings, cx| {
-                                    settings.set_app_icon(AppIconPreset::Default, cx);
-                                    settings.set_app_icon_path(None, cx);
-                                });
-                                cx.notify();
-                            })),
-                    )
-                })
+                .when(
+                    chosen != AppIconPreset::Default || custom_path.is_some(),
+                    |this| {
+                        this.child(
+                            Button::new("app-icon-reset")
+                                .label(t!("settings-download-folder-reset"))
+                                .small()
+                                .ghost()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.settings.update(cx, |settings, cx| {
+                                        settings.set_app_icon(AppIconPreset::Default, cx);
+                                        settings.set_app_icon_path(None, cx);
+                                    });
+                                    cx.notify();
+                                })),
+                        )
+                    },
+                )
                 .into_any_element(),
         )
         .detail(t!("settings-app-icon-detail"))

@@ -1928,7 +1928,10 @@ impl Session {
     }
     /// Returns an anonymous `(api, playback)` pair for the named provider slug (e.g. `"youtube"`),
     /// used as an audio fallback when another provider refuses playback on a free account.
-    pub fn guest_bridge(&self, slug: &str) -> Option<(Arc<dyn MusicApi>, Arc<dyn PlaybackFactory>)> {
+    pub fn guest_bridge(
+        &self,
+        slug: &str,
+    ) -> Option<(Arc<dyn MusicApi>, Arc<dyn PlaybackFactory>)> {
         self.providers
             .iter()
             .find(|provider| provider.kind() == slug)
@@ -2025,7 +2028,16 @@ fn is_audio_path(path: &Path) -> bool {
         .is_some_and(|ext| {
             matches!(
                 ext.to_ascii_lowercase().as_str(),
-                "mp3" | "m4a" | "mp4" | "flac" | "opus" | "ogg" | "wav" | "webm" | "aac" | "aiff"
+                "mp3"
+                    | "m4a"
+                    | "mp4"
+                    | "flac"
+                    | "opus"
+                    | "ogg"
+                    | "wav"
+                    | "webm"
+                    | "aac"
+                    | "aiff"
                     | "wma"
             )
         })

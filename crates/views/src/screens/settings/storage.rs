@@ -52,13 +52,11 @@ impl SettingsView {
         ];
         if has_ytdlp {
             if !self.file_downloads.read(cx).jobs().is_empty() {
-                groups.push(
-                    Group::new("settings-group-download-queue").rows([Slot::DownloadQueue]),
-                );
+                groups
+                    .push(Group::new("settings-group-download-queue").rows([Slot::DownloadQueue]));
             }
             groups.push(
-                Group::new("settings-group-ytdlp")
-                    .rows([Slot::YtDlpTool, Slot::YtDlpCompanions]),
+                Group::new("settings-group-ytdlp").rows([Slot::YtDlpTool, Slot::YtDlpCompanions]),
             );
         }
         groups
@@ -148,8 +146,9 @@ impl SettingsView {
                                 return;
                             };
                             this.update(cx, |this, cx| {
-                                this.settings
-                                    .update(cx, |settings, cx| settings.set_download_folder(Some(folder), cx));
+                                this.settings.update(cx, |settings, cx| {
+                                    settings.set_download_folder(Some(folder), cx)
+                                });
                                 cx.notify();
                             })
                             .ok();
@@ -271,19 +270,22 @@ impl SettingsView {
                     .spoken("settings-ytdlp-status")
                     .text_color(theme.muted_foreground),
             )
-            .when(status.version.is_some() && status.managed && !show_install, |row| {
-                row.child(
-                    Button::new("ytdlp-check-update")
-                        .label(t!("settings-ytdlp-check"))
-                        .small()
-                        .outline()
-                        .disabled(busy)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.file_downloads
-                                .update(cx, |files, cx| files.check_update(cx));
-                        })),
-                )
-            })
+            .when(
+                status.version.is_some() && status.managed && !show_install,
+                |row| {
+                    row.child(
+                        Button::new("ytdlp-check-update")
+                            .label(t!("settings-ytdlp-check"))
+                            .small()
+                            .outline()
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.file_downloads
+                                    .update(cx, |files, cx| files.check_update(cx));
+                            })),
+                    )
+                },
+            )
             .when(show_install, |row| {
                 let label = match status.version.is_some() {
                     true => t!("settings-ytdlp-update"),

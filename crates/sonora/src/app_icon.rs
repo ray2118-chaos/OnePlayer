@@ -205,7 +205,11 @@ pub fn install(handle: *mut c_void, cx: &mut App) {
 
 /// Renders a custom icon preset (or user image file) to straight `RGBA8` bytes of `size × size`.
 /// Returns `None` for `AppIconPreset::Default` so callers fall back to Sonora's embedded icon.
-pub fn render_rgba(preset: AppIconPreset, custom_path: Option<&Path>, size: u32) -> Option<Vec<u8>> {
+pub fn render_rgba(
+    preset: AppIconPreset,
+    custom_path: Option<&Path>,
+    size: u32,
+) -> Option<Vec<u8>> {
     let s = size.max(8);
     let svg = match preset {
         AppIconPreset::Default => return None,
@@ -283,7 +287,13 @@ fn hicon_from_rgba(rgba: &[u8], size: u32) -> Option<HICON> {
             out[3] = src[3];
         }
         let mask_bytes = vec![0u8; (size as usize).div_ceil(8) * size as usize];
-        let mask = CreateBitmap(size as i32, size as i32, 1, 1, Some(mask_bytes.as_ptr() as _));
+        let mask = CreateBitmap(
+            size as i32,
+            size as i32,
+            1,
+            1,
+            Some(mask_bytes.as_ptr() as _),
+        );
         let icon_info = ICONINFO {
             fIcon: true.into(),
             hbmMask: mask,

@@ -67,7 +67,8 @@ impl SettingsView {
             .provider_slug()
             .is_some_and(|slug| music::credentials::kind(slug) == "spotify")
         {
-            groups.push(Group::new("settings-group-spotify-fallback").rows([Slot::SpotifyFallback]));
+            groups
+                .push(Group::new("settings-group-spotify-fallback").rows([Slot::SpotifyFallback]));
         }
         groups.extend(self.sessions_groups(cx));
         groups.extend(self.connect_groups(cx));

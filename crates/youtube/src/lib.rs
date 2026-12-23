@@ -607,9 +607,7 @@ impl MusicProvider for YouTubeProvider {
         Some((client, playback::factory(api)))
     }
 
-    fn guest_downloader(
-        &self,
-    ) -> Option<(Arc<dyn music::MusicApi>, Arc<dyn YtDlpDownloads>)> {
+    fn guest_downloader(&self) -> Option<(Arc<dyn music::MusicApi>, Arc<dyn YtDlpDownloads>)> {
         let api = self.guest_client();
         let client = Arc::new(YouTubeClient::new(api));
         Some((client.clone(), client))

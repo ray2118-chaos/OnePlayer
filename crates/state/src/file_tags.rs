@@ -11,10 +11,10 @@ use lofty::file::{AudioFile as _, FileType, TaggedFileExt as _};
 use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::prelude::{Accessor as _, ItemKey};
 use lofty::probe::Probe;
-use lofty::tag::items::Timestamp;
 use lofty::tag::Tag;
-use music::{Lyrics, Track};
+use lofty::tag::items::Timestamp;
 use music::features::DownloadLayout;
+use music::{Lyrics, Track};
 
 /// Maximum cover art payload accepted when embedding artwork into a downloaded file.
 const MAX_COVER_BYTES: usize = 8 * 1024 * 1024;
@@ -36,7 +36,9 @@ pub(crate) fn stem_for(track: &Track, layout: DownloadLayout) -> PathBuf {
         track.artists.trim()
     });
     match layout {
-        DownloadLayout::ArtistTitle => PathBuf::from(sanitize_segment(&format!("{artist} - {title}"))),
+        DownloadLayout::ArtistTitle => {
+            PathBuf::from(sanitize_segment(&format!("{artist} - {title}")))
+        }
         DownloadLayout::Title => PathBuf::from(title),
         DownloadLayout::ArtistAlbumTrack => {
             let album = sanitize_segment(if track.album.trim().is_empty() {
@@ -124,9 +126,8 @@ pub(crate) async fn embed(path: PathBuf, track: Track, lyrics: Option<Lyrics>) -
     };
     let lrc = lyrics.as_ref().and_then(format_lyrics);
     tokio::task::spawn_blocking(move || {
-        let cover = cover_bytes.and_then(|(bytes, content_type)| {
-            normalize_cover(bytes, content_type.as_deref())
-        });
+        let cover = cover_bytes
+            .and_then(|(bytes, content_type)| normalize_cover(bytes, content_type.as_deref()));
         write_tags(&path, &track, cover, lrc.as_deref())
     })
     .await

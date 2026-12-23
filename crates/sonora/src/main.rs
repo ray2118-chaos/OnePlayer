@@ -13,6 +13,7 @@ mod http;
 mod logging;
 mod memory;
 mod single;
+#[cfg(windows)]
 mod taskbar_strip;
 #[cfg(windows)]
 mod thumbbar;
@@ -229,6 +230,7 @@ fn main() -> ExitCode {
         memory::watch(cx);
 
         open_window(cx).detach();
+        #[cfg(windows)]
         taskbar_strip::install(cx);
         let session = Sonora::global(cx).session.clone();
         session.update(cx, |session, cx| session.restore(cx));

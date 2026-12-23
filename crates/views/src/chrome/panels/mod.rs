@@ -1265,8 +1265,8 @@ pub(crate) fn control(
         (None, false) => custom_face(slot, variant, id.clone(), key, Some(glyph), None, cx),
         (Some(done), _) => {
             let theme = *cx.theme();
-            let ring = ArrowRing::new(SharedString::from(format!("{id}-ring")), done)
-                .color(theme.primary);
+            let ring =
+                ArrowRing::new(SharedString::from(format!("{id}-ring")), done).color(theme.primary);
             custom_face(slot, variant, id.clone(), key, None, Some(ring), cx)
         }
     };
@@ -1299,7 +1299,11 @@ fn custom_face(
             };
         }
         (true, Variant::Compact) => {
-            let button = Button::new(id).ghost().size_8().px_0().tooltip_trailing(key);
+            let button = Button::new(id)
+                .ghost()
+                .size_8()
+                .px_0()
+                .tooltip_trailing(key);
             return match (glyph, leading) {
                 (_, Some(ring)) => button.leading(ring),
                 (Some(g), None) => button.icon(g),

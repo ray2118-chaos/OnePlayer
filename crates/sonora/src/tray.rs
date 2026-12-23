@@ -110,6 +110,7 @@ pub struct Tray {
     /// Whether the icon is in the tray now, which `place` compares against the setting.
     placed: bool,
     /// Last applied custom app icon preset and path so we only rebuild on change.
+    #[cfg(windows)]
     icon_choice: (state::AppIconPreset, Option<std::path::PathBuf>),
     /// The cover the art below was loaded from, so a repeat of the same track loads nothing.
     cover: Option<Arc<str>>,
@@ -188,6 +189,7 @@ impl Tray {
             icon,
             shown,
             placed: false,
+            #[cfg(windows)]
             icon_choice: (state::AppIconPreset::Default, None),
             cover: None,
             art: None,

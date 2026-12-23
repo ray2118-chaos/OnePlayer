@@ -114,9 +114,8 @@ impl SettingsView {
             Switch::new("taskbar-strip-card", on)
                 .disabled(!enabled)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.settings.update(cx, |settings, cx| {
-                        settings.set_taskbar_strip_card(!on, cx)
-                    });
+                    this.settings
+                        .update(cx, |settings, cx| settings.set_taskbar_strip_card(!on, cx));
                 })),
         )
         .detail(t!("settings-taskbar-strip-card-detail"))
@@ -211,10 +210,7 @@ impl SettingsView {
         .into_any_element()
     }
 
-    pub(super) fn taskbar_strip_visualizer_style_row(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn taskbar_strip_visualizer_style_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let settings = self.settings.read(cx);
         let chosen = settings.taskbar_strip_visualizer_style();
         let enabled = settings.taskbar_strip() && settings.taskbar_strip_visualizer();
@@ -244,10 +240,7 @@ impl SettingsView {
         .into_any_element()
     }
 
-    pub(super) fn taskbar_strip_visualizer_color_row(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn taskbar_strip_visualizer_color_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let settings = self.settings.read(cx);
         let chosen = settings.taskbar_strip_visualizer_color();
         let enabled = settings.taskbar_strip() && settings.taskbar_strip_visualizer();
@@ -709,13 +702,15 @@ fn parse_hex_hsla(hex: &str) -> Option<Hsla> {
     let r = u8::from_str_radix(&raw[0..2], 16).ok()?;
     let g = u8::from_str_radix(&raw[2..4], 16).ok()?;
     let b = u8::from_str_radix(&raw[4..6], 16).ok()?;
-    Some(gpui::Rgba {
-        r: r as f32 / 255.,
-        g: g as f32 / 255.,
-        b: b as f32 / 255.,
-        a: 1.,
-    }
-    .into())
+    Some(
+        gpui::Rgba {
+            r: r as f32 / 255.,
+            g: g as f32 / 255.,
+            b: b as f32 / 255.,
+            a: 1.,
+        }
+        .into(),
+    )
 }
 
 /// Three muted marks that suggest the playback buttons without drawing the live icons.

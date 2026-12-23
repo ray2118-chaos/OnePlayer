@@ -32,7 +32,9 @@ pub fn install(window: AnyWindowHandle, cx: &mut App) {
     // The window is still being built here, so the first write waits until the frame is up.
     cx.defer(move |cx| publish(window, &mut Last::default(), cx));
     let watch = cx.observe(&playback, move |_, cx| publish(window, &mut last, cx));
-    let settings_watch = cx.observe(&settings, move |_, cx| publish(window, &mut last_settings, cx));
+    let settings_watch = cx.observe(&settings, move |_, cx| {
+        publish(window, &mut last_settings, cx)
+    });
     cx.set_global(Installed {
         _watch: watch,
         _settings_watch: settings_watch,

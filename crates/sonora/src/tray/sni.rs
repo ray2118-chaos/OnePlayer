@@ -73,6 +73,9 @@ impl Icon {
             None => self.item.shown = Some(shown),
         }
     }
+
+    /// Theme polarity is applied automatically by Linux status notifier hosts.
+    pub fn set_dark(&self, _dark: bool) {}
 }
 
 fn spawn(item: Item) -> Result<Handle<Item>> {

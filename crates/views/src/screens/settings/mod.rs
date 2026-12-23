@@ -14,8 +14,8 @@ use input::{CHECKLIST_CONTEXT, SEARCH_CONTEXT};
 use music::SignInPrompt;
 use router::{Destination, SettingsPage, SettingsTab, navigate};
 use state::{
-    AppSettings, Contributors, Drm, Equalizer, Io, Outputs, Playback, Scan, Scrobbling, Session,
-    SessionState, Sleep, Soloist, Sonora, Updates, FileDownloads,
+    AppSettings, Contributors, Drm, Equalizer, FileDownloads, Io, Outputs, Playback, Scan,
+    Scrobbling, Session, SessionState, Sleep, Soloist, Sonora, Updates,
 };
 use ui::FocusAfterFrame as _;
 use ui::{
@@ -512,9 +512,8 @@ impl SettingsView {
         app_name_input.update(cx, |input, cx| input.set_text(initial_app_name, cx));
         cx.observe(&app_name_input, |this, input, cx| {
             let text = input.read(cx).text().to_owned();
-            this.settings.update(cx, |settings, cx| {
-                settings.set_custom_app_name(text, cx)
-            });
+            this.settings
+                .update(cx, |settings, cx| settings.set_custom_app_name(text, cx));
         })
         .detach();
 
@@ -1350,10 +1349,7 @@ impl SettingsView {
                 t!("settings-downloads-open"),
                 t!("settings-downloads-open-detail"),
             ),
-            Slot::YtDlpTool => (
-                t!("settings-ytdlp-title"),
-                t!("settings-ytdlp-detail"),
-            ),
+            Slot::YtDlpTool => (t!("settings-ytdlp-title"), t!("settings-ytdlp-detail")),
             Slot::YtDlpCompanions => (
                 t!("settings-ytdlp-companions"),
                 t!("settings-ytdlp-companions-detail"),

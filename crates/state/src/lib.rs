@@ -79,7 +79,9 @@ pub use downloads::{
 };
 pub use drm::{CdmState, Drm};
 pub use equalizer::{DeviceRule, Equalizer, RuleDevice, Sound};
-pub use file_downloads::{DownloadJob, FileDownloads, FileDownloadsChanged, JobState, YtDlpUpdateState};
+pub use file_downloads::{
+    DownloadJob, FileDownloads, FileDownloadsChanged, JobState, YtDlpUpdateState,
+};
 pub use folder::FolderShuffle;
 pub use genre::{BrowsePage, GenreDetails, Genres};
 pub use history::{History, HistoryState};
@@ -124,12 +126,12 @@ pub use scrobble::{ScrobbleRow, ScrobbleState, Scrobbling};
 pub use search::{AlbumHit, ArtistHit, Hit, Kind, PlaylistHit, Search};
 pub use session::{Failure, ProviderInfo, Session, SessionEvent, SessionState, Source};
 pub use settings::{
-    AppSettings, ConnectName, DiscordBadge, DiscordName, FilterValue, FullscreenControlsAutohide,
-    LYRICS_SOURCES, PageWidth, PlayerBarIsland, PlayerBarLayout, Reloaded, RomanizationScripts,
-    SYSTEM_FONT, SideTab, AppIconPreset, TaskbarStripPosition, TaskbarVisualizerColor,
-    TaskbarVisualizerStyle, ThemeFamily, ThemeOffer, ThemeVariant, VisualizerScreens,
-    equalizer_profile_label, mini_player_placement, remember_mini_player, remember_window,
-    window_placement,
+    AppIconPreset, AppSettings, ConnectName, DiscordBadge, DiscordName, FilterValue,
+    FullscreenControlsAutohide, LYRICS_SOURCES, PageWidth, PlayerBarIsland, PlayerBarLayout,
+    Reloaded, RomanizationScripts, SYSTEM_FONT, SideTab, TaskbarStripPosition,
+    TaskbarVisualizerColor, TaskbarVisualizerStyle, ThemeFamily, ThemeOffer, ThemeVariant,
+    VisualizerScreens, equalizer_profile_label, mini_player_placement, remember_mini_player,
+    remember_window, window_placement,
 };
 pub use signal::{Change, Equalizing, FLOAT_BITS, Following, Signal, SignalPath};
 pub use soloist::{Soloist, SoloistProblem, SoloistState, SoloistStep, SoloistSwitched};

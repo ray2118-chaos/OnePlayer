@@ -5010,7 +5010,10 @@ impl Playback {
                 Ok(Err(error)) => {
                     this.update(cx, |this, cx| {
                         this.bridge_track = None;
-                        this.failed(format!("Could not match {name} on YouTube Music: {error:#}"), cx);
+                        this.failed(
+                            format!("Could not match {name} on YouTube Music: {error:#}"),
+                            cx,
+                        );
                     })
                     .ok();
                     return;
@@ -5036,7 +5039,8 @@ impl Playback {
                 if this.track.as_ref().and_then(|t| t.id.as_ref()) != Some(&spotify_id) {
                     return;
                 }
-                this.bridge_cache.insert(spotify_id.clone(), target_id.clone());
+                this.bridge_cache
+                    .insert(spotify_id.clone(), target_id.clone());
                 this.bridge_track = Some((spotify_id, target_id.clone()));
                 if let Some(engine) = this.bridge_engine.as_deref()
                     && let Err(error) = engine.load(&target_id, at, false)

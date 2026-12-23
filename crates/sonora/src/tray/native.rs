@@ -215,8 +215,8 @@ fn apply_win32_menu_theme(dark: bool) {
     };
 
     unsafe {
-        let module = GetModuleHandleW(w!("uxtheme.dll"))
-            .or_else(|_| LoadLibraryW(w!("uxtheme.dll")));
+        let module =
+            GetModuleHandleW(w!("uxtheme.dll")).or_else(|_| LoadLibraryW(w!("uxtheme.dll")));
         let Ok(module) = module else {
             return;
         };

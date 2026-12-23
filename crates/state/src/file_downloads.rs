@@ -188,7 +188,8 @@ impl FileDownloads {
 
     /// Returns all active, queued, and recent finished jobs for display in the queue panel.
     pub fn jobs(&self) -> Vec<DownloadJob> {
-        let mut list = Vec::with_capacity(self.running.len() + self.queue.len() + self.history.len());
+        let mut list =
+            Vec::with_capacity(self.running.len() + self.queue.len() + self.history.len());
         for (id, run) in &self.running {
             list.push(DownloadJob {
                 id: id.clone(),
@@ -301,12 +302,19 @@ impl FileDownloads {
     /// guest downloader bridge is available (so Spotify tracks can also be saved via yt-dlp).
     pub fn available(&self, cx: &App) -> bool {
         let session = self.session.read(cx);
-        session.features_of(Shelf::Streaming).has::<dyn YtDlpDownloads>()
-            || (session.provider_slug().is_some()
-                && session.guest_downloader("youtube").is_some())
+        session
+            .features_of(Shelf::Streaming)
+            .has::<dyn YtDlpDownloads>()
+            || (session.provider_slug().is_some() && session.guest_downloader("youtube").is_some())
     }
 
-    fn downloader(&self, cx: &App) -> Option<(std::sync::Arc<dyn YtDlpDownloads>, Option<std::sync::Arc<dyn music::MusicApi>>)> {
+    fn downloader(
+        &self,
+        cx: &App,
+    ) -> Option<(
+        std::sync::Arc<dyn YtDlpDownloads>,
+        Option<std::sync::Arc<dyn music::MusicApi>>,
+    )> {
         let session = self.session.read(cx);
         if let Some(native) = session
             .features_of(Shelf::Streaming)
@@ -380,7 +388,13 @@ impl FileDownloads {
             Err(error) => {
                 let detail = format!("{error:#}");
                 log::warn!("downloads: cannot open download folder: {detail}");
-                self.push_history(id, track.clone(), JobState::Failed { error: detail.clone() });
+                self.push_history(
+                    id,
+                    track.clone(),
+                    JobState::Failed {
+                        error: detail.clone(),
+                    },
+                );
                 Toasts::post(
                     Toast::new(Outcome::Failed, "toast-file-download-failed")
                         .single_line()
@@ -417,7 +431,8 @@ impl FileDownloads {
         let name = track.name.clone();
         let (cancel_tx, cancel_rx) = oneshot::channel();
         let work = self.io.spawn({
-            let (downloader, progress, track) = (downloader.clone(), progress.clone(), track.clone());
+            let (downloader, progress, track) =
+                (downloader.clone(), progress.clone(), track.clone());
             async move {
                 let mut request = request;
                 // When saving from a provider without native yt-dlp (e.g. Spotify), match the
@@ -444,9 +459,9 @@ impl FileDownloads {
                         api: api.as_ref(),
                         isrc: None,
                     };
-                    let hit = logic::matching::find(&song, here)
-                        .await?
-                        .with_context(|| format!("no YouTube Music match found for {}", track.name))?;
+                    let hit = logic::matching::find(&song, here).await?.with_context(|| {
+                        format!("no YouTube Music match found for {}", track.name)
+                    })?;
                     let matched_id = hit
                         .track
                         .provider_id()
@@ -454,7 +469,9 @@ impl FileDownloads {
                         .context("matched YouTube Music track has no id")?;
                     request.track_id = matched_id;
                 }
-                let saved = downloader.download_file(request, progress, cancel_rx).await?;
+                let saved = downloader
+                    .download_file(request, progress, cancel_rx)
+                    .await?;
                 let fetched_lyrics = match lyrics_task {
                     Some(task) => tokio::time::timeout(LYRICS_TIMEOUT, task)
                         .await

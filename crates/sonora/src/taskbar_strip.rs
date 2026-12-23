@@ -101,7 +101,11 @@ impl PartialEq for StripSnapshot {
         let pos_drift = (self.position_secs - other.position_secs).abs();
         let anchor_drift = match (self.track_start_instant, other.track_start_instant) {
             (Some(a), Some(b)) => {
-                if a >= b { a - b } else { b - a }
+                if a >= b {
+                    a - b
+                } else {
+                    b - a
+                }
             }
             (None, None) => Duration::ZERO,
             _ => Duration::from_secs(10),
@@ -131,11 +135,7 @@ impl PartialEq for StripSnapshot {
             && (self.playing || pos_drift < 0.08)
             && (self.duration_secs - other.duration_secs).abs() < 0.25
             && self.cover == other.cover
-            && match (&self.spectrum, &other.spectrum) {
-                (None, None) => true,
-                (Some(_), Some(_)) => true,
-                _ => false,
-            }
+            && self.spectrum.is_some() == other.spectrum.is_some()
     }
 }
 
@@ -508,11 +508,20 @@ fn build_snapshot(cx: &mut App) -> StripSnapshot {
 
     let (title, artist, has_track) = match &shown_track {
         Some(track) => (track.name.clone(), track.artists.to_string(), true),
-        None => (t!("player-nothing-playing").to_string(), String::new(), false),
+        None => (
+            t!("player-nothing-playing").to_string(),
+            String::new(),
+            false,
+        ),
     };
 
     let (text, muted, is_live_lyric, lyric_lines) = match &shown_track {
-        None => (t!("player-nothing-playing").to_string(), true, false, Arc::from([])),
+        None => (
+            t!("player-nothing-playing").to_string(),
+            true,
+            false,
+            Arc::from([]),
+        ),
         Some(track) if !show_lyrics => {
             let label = match track.artists.is_empty() {
                 true => track.name.clone(),
@@ -544,14 +553,10 @@ fn build_snapshot(cx: &mut App) -> StripSnapshot {
                 LyricsState::Ready => match lyrics.current().map(|hit| &hit.lyrics) {
                     Some(music::Lyrics::Synced { lines }) if !lines.is_empty() => {
                         let first_text = lines.first().map(|l| l.text.as_str()).unwrap_or("");
-                        let sheet_key = (
-                            format!("{}|{}", track.name, first_text),
-                            lines.len(),
-                        );
+                        let sheet_key = (format!("{}|{}", track.name, first_text), lines.len());
                         let cached = {
                             let host = cx.global::<Host>();
-                            (host.cached_sheet_key == sheet_key)
-                                .then(|| host.cached_sheet.clone())
+                            (host.cached_sheet_key == sheet_key).then(|| host.cached_sheet.clone())
                         };
                         let sheet = match cached {
                             Some(s) => s,
@@ -566,7 +571,9 @@ fn build_snapshot(cx: &mut App) -> StripSnapshot {
                                             .unwrap_or_else(|| line.start + Duration::from_secs(4));
                                         StripLyricLine {
                                             start_secs: line.start.as_secs_f32(),
-                                            end_secs: end.as_secs_f32().max(line.start.as_secs_f32() + 0.5),
+                                            end_secs: end
+                                                .as_secs_f32()
+                                                .max(line.start.as_secs_f32() + 0.5),
                                             text: line.text.trim().to_owned(),
                                             words: build_word_spans(line),
                                         }
@@ -652,7 +659,11 @@ fn build_word_spans(line: &music::LyricsLine) -> Arc<[(f32, f32, f32)]> {
         .iter()
         .map(|word| {
             let start = word.start.saturating_sub(line.start).as_secs_f32();
-            let end = word.end.saturating_sub(line.start).as_secs_f32().max(start + 0.04);
+            let end = word
+                .end
+                .saturating_sub(line.start)
+                .as_secs_f32()
+                .max(start + 0.04);
             acc += word.text.chars().count().max(1);
             let end_frac = (acc as f32 / total_chars as f32).clamp(0., 1.);
             (start, end, end_frac)
@@ -817,16 +828,18 @@ mod win {
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumChildWindows,
         FindWindowExW, FindWindowW, GWLP_USERDATA, GetClassNameW, GetCursorPos,
         GetForegroundWindow, GetMessageW, GetParent, GetWindowLongPtrW, GetWindowRect,
-        GetWindowThreadProcessId, HWND_TOPMOST, IDC_ARROW, IsWindowVisible, KillTimer,
-        LoadCursorW, MSG, PostQuitMessage, PostThreadMessageW, RegisterClassW, SW_HIDE,
-        SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetTimer,
-        SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, ULW_ALPHA,
-        UpdateLayeredWindow, WM_APP, WM_DESTROY, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_TIMER,
-        WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        GetWindowThreadProcessId, HWND_TOPMOST, IDC_ARROW, IsWindowVisible, KillTimer, LoadCursorW,
+        MSG, PostQuitMessage, PostThreadMessageW, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetTimer, SetWindowLongPtrW,
+        SetWindowPos, ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_APP,
+        WM_DESTROY, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     };
     use windows::core::{BOOL, PCWSTR, w};
 
-    use super::{CoverArt, Interval, StripAction, StripSnapshot, evaluate_sweep, try_place_free_space};
+    use super::{
+        CoverArt, Interval, StripAction, StripSnapshot, evaluate_sweep, try_place_free_space,
+    };
 
     const WM_REFRESH: u32 = WM_APP + 1;
     const WM_SHUTDOWN: u32 = WM_APP + 2;
@@ -915,7 +928,9 @@ mod win {
         }
 
         unsafe fn pixels(&mut self) -> &mut [u32] {
-            unsafe { std::slice::from_raw_parts_mut(self.bits, (self.width * self.height) as usize) }
+            unsafe {
+                std::slice::from_raw_parts_mut(self.bits, (self.width * self.height) as usize)
+            }
         }
     }
 
@@ -1069,9 +1084,7 @@ mod win {
                     let row = (y * w) as usize;
                     for x in 0..w {
                         let px = src[row + x as usize];
-                        let lum = ((px >> 16) & 0xFF)
-                            .max((px >> 8) & 0xFF)
-                            .max(px & 0xFF) as u8;
+                        let lum = ((px >> 16) & 0xFF).max((px >> 8) & 0xFF).max(px & 0xFF) as u8;
                         if lum > 4 {
                             self.ink.push((x as u16, y as u16, lum));
                         }
@@ -1349,7 +1362,9 @@ mod win {
             Some(s) => s,
             None => {
                 let bytes = icons::asset(&icons::path(name))?;
-                owned = std::str::from_utf8(bytes).ok()?.replace("currentColor", "#ffffff");
+                owned = std::str::from_utf8(bytes)
+                    .ok()?
+                    .replace("currentColor", "#ffffff");
                 &owned
             }
         };
@@ -1511,7 +1526,10 @@ mod win {
                 && snapshot.is_live_lyric
                 && (full_right - content_left) > (mini_vis_w + (108. * scale).round() as i32);
             let (content_right, mini_vis_left) = if show_mini_vis {
-                (full_right - mini_vis_w - (6. * scale).round() as i32, Some(full_right - mini_vis_w))
+                (
+                    full_right - mini_vis_w - (6. * scale).round() as i32,
+                    Some(full_right - mini_vis_w),
+                )
             } else {
                 (full_right, None)
             };
@@ -1926,23 +1944,70 @@ mod win {
                     let cs = crc.right - crc.left;
                     let rad = (5. * scale).round() as i32;
                     self.strip_cover.ensure(snapshot.cover.as_ref(), cs, rad);
-                    self.strip_cover.blit(pixels, width, height, crc.left, crc.top);
+                    self.strip_cover
+                        .blit(pixels, width, height, crc.left, crc.top);
                 }
 
                 // Hover pill behind transport icon.
                 if let Some(hovered) = self.hovered_btn
                     && let Some(r) = layout.btns.get(hovered)
                 {
-                    fill_rounded_rect_aa(pixels, width, height, r, 5. * scale, fg_r, fg_g, fg_b, 48);
+                    fill_rounded_rect_aa(
+                        pixels,
+                        width,
+                        height,
+                        r,
+                        5. * scale,
+                        fg_r,
+                        fg_g,
+                        fg_b,
+                        48,
+                    );
                 }
 
                 let strip_icon_px = (14. * scale).round().max(11.) as u32;
-                self.icons.blit("skip-back", strip_icon_px, pixels, width, height, &layout.btns[0], (fg_r, fg_g, fg_b), 0.92);
+                self.icons.blit(
+                    "skip-back",
+                    strip_icon_px,
+                    pixels,
+                    width,
+                    height,
+                    &layout.btns[0],
+                    (fg_r, fg_g, fg_b),
+                    0.92,
+                );
                 match snapshot.playing {
-                    true => self.icons.blit("pause-filled", strip_icon_px, pixels, width, height, &layout.btns[1], (ac_r, ac_g, ac_b), 1.0),
-                    false => self.icons.blit("play-filled", strip_icon_px, pixels, width, height, &layout.btns[1], (ac_r, ac_g, ac_b), 1.0),
+                    true => self.icons.blit(
+                        "pause-filled",
+                        strip_icon_px,
+                        pixels,
+                        width,
+                        height,
+                        &layout.btns[1],
+                        (ac_r, ac_g, ac_b),
+                        1.0,
+                    ),
+                    false => self.icons.blit(
+                        "play-filled",
+                        strip_icon_px,
+                        pixels,
+                        width,
+                        height,
+                        &layout.btns[1],
+                        (ac_r, ac_g, ac_b),
+                        1.0,
+                    ),
                 }
-                self.icons.blit("skip-forward", strip_icon_px, pixels, width, height, &layout.btns[2], (fg_r, fg_g, fg_b), 0.92);
+                self.icons.blit(
+                    "skip-forward",
+                    strip_icon_px,
+                    pixels,
+                    width,
+                    height,
+                    &layout.btns[2],
+                    (fg_r, fg_g, fg_b),
+                    0.92,
+                );
 
                 let content_w = layout.content_right - layout.content_left;
                 let show_full_vis =
@@ -1974,7 +2039,11 @@ mod win {
                     if let (Some(progress), Some((old_text, old_muted))) =
                         (anim, self.prev_text.as_ref())
                     {
-                        let old_font = if *old_muted { font_regular } else { font_semibold };
+                        let old_font = if *old_muted {
+                            font_regular
+                        } else {
+                            font_semibold
+                        };
                         self.prev_mask.ensure(
                             self.screen_dc,
                             &mut self.scratch,
@@ -2003,7 +2072,11 @@ mod win {
                             (1. - progress).clamp(0., 1.),
                         );
 
-                        let new_font = if disp_muted { font_regular } else { font_semibold };
+                        let new_font = if disp_muted {
+                            font_regular
+                        } else {
+                            font_semibold
+                        };
                         self.curr_mask.ensure(
                             self.screen_dc,
                             &mut self.scratch,
@@ -2033,7 +2106,11 @@ mod win {
                             progress.clamp(0., 1.),
                         );
                     } else if !disp_text.is_empty() {
-                        let font = if disp_muted { font_regular } else { font_semibold };
+                        let font = if disp_muted {
+                            font_regular
+                        } else {
+                            font_semibold
+                        };
                         self.curr_mask.ensure(
                             self.screen_dc,
                             &mut self.scratch,
@@ -2251,10 +2328,18 @@ mod win {
                     right: cl.pill_x + cl.pill_w,
                     bottom: total_h,
                 };
-                fill_rounded_rect_aa(pixels, total_w, total_h, &main_rc, rad, bg_r, bg_g, bg_b, bg_a);
-                stroke_rounded_rect_aa(pixels, total_w, total_h, &main_rc, rad, bd_r, bd_g, bd_b, bd_a);
-                fill_rounded_rect_aa(pixels, total_w, total_h, &pill_rc, rad, bg_r, bg_g, bg_b, bg_a);
-                stroke_rounded_rect_aa(pixels, total_w, total_h, &pill_rc, rad, bd_r, bd_g, bd_b, bd_a);
+                fill_rounded_rect_aa(
+                    pixels, total_w, total_h, &main_rc, rad, bg_r, bg_g, bg_b, bg_a,
+                );
+                stroke_rounded_rect_aa(
+                    pixels, total_w, total_h, &main_rc, rad, bd_r, bd_g, bd_b, bd_a,
+                );
+                fill_rounded_rect_aa(
+                    pixels, total_w, total_h, &pill_rc, rad, bg_r, bg_g, bg_b, bg_a,
+                );
+                stroke_rounded_rect_aa(
+                    pixels, total_w, total_h, &pill_rc, rad, bd_r, bd_g, bd_b, bd_a,
+                );
 
                 // Cover art thumbnail
                 let cs = cl.cover_rect.right - cl.cover_rect.left;
@@ -2273,8 +2358,13 @@ mod win {
                         90,
                     );
                 } else {
-                    self.card_cover
-                        .blit(pixels, total_w, total_h, cl.cover_rect.left, cl.cover_rect.top);
+                    self.card_cover.blit(
+                        pixels,
+                        total_w,
+                        total_h,
+                        cl.cover_rect.left,
+                        cl.cover_rect.top,
+                    );
                 }
 
                 // Track info text
@@ -2371,10 +2461,30 @@ mod win {
 
                 // Main card playback buttons
                 if self.card_hovered_btn == Some(0) {
-                    fill_rounded_rect_aa(pixels, total_w, total_h, &cl.prev, 6. * scale, fg_r, fg_g, fg_b, 42);
+                    fill_rounded_rect_aa(
+                        pixels,
+                        total_w,
+                        total_h,
+                        &cl.prev,
+                        6. * scale,
+                        fg_r,
+                        fg_g,
+                        fg_b,
+                        42,
+                    );
                 }
                 if self.card_hovered_btn == Some(2) {
-                    fill_rounded_rect_aa(pixels, total_w, total_h, &cl.next, 6. * scale, fg_r, fg_g, fg_b, 42);
+                    fill_rounded_rect_aa(
+                        pixels,
+                        total_w,
+                        total_h,
+                        &cl.next,
+                        6. * scale,
+                        fg_r,
+                        fg_g,
+                        fg_b,
+                        42,
+                    );
                 }
                 let tcx = (cl.toggle.left + cl.toggle.right) as f32 * 0.5;
                 let tcy = (cl.toggle.top + cl.toggle.bottom) as f32 * 0.5;
@@ -2389,13 +2499,51 @@ mod win {
                 };
                 let card_ctrl_px = (16. * scale).round().max(13.) as u32;
                 let card_toggle_px = (15. * scale).round().max(12.) as u32;
-                fill_circle_aa(pixels, total_w, total_h, tcx, tcy, tr, circ_r, circ_g, circ_b, 255);
-                self.icons.blit("skip-back", card_ctrl_px, pixels, total_w, total_h, &cl.prev, (fg_r, fg_g, fg_b), 0.94);
+                fill_circle_aa(
+                    pixels, total_w, total_h, tcx, tcy, tr, circ_r, circ_g, circ_b, 255,
+                );
+                self.icons.blit(
+                    "skip-back",
+                    card_ctrl_px,
+                    pixels,
+                    total_w,
+                    total_h,
+                    &cl.prev,
+                    (fg_r, fg_g, fg_b),
+                    0.94,
+                );
                 match snap.playing {
-                    true => self.icons.blit("pause-filled", card_toggle_px, pixels, total_w, total_h, &cl.toggle, (ic_r, ic_g, ic_b), 1.0),
-                    false => self.icons.blit("play-filled", card_toggle_px, pixels, total_w, total_h, &cl.toggle, (ic_r, ic_g, ic_b), 1.0),
+                    true => self.icons.blit(
+                        "pause-filled",
+                        card_toggle_px,
+                        pixels,
+                        total_w,
+                        total_h,
+                        &cl.toggle,
+                        (ic_r, ic_g, ic_b),
+                        1.0,
+                    ),
+                    false => self.icons.blit(
+                        "play-filled",
+                        card_toggle_px,
+                        pixels,
+                        total_w,
+                        total_h,
+                        &cl.toggle,
+                        (ic_r, ic_g, ic_b),
+                        1.0,
+                    ),
                 }
-                self.icons.blit("skip-forward", card_ctrl_px, pixels, total_w, total_h, &cl.next, (fg_r, fg_g, fg_b), 0.94);
+                self.icons.blit(
+                    "skip-forward",
+                    card_ctrl_px,
+                    pixels,
+                    total_w,
+                    total_h,
+                    &cl.next,
+                    (fg_r, fg_g, fg_b),
+                    0.94,
+                );
 
                 // Interactive seek progress bar
                 let track_h = (3.5 * scale).round().max(3.) as i32;
@@ -2439,7 +2587,18 @@ mod win {
                 }
                 let knob_x = track_rc.left as f32 + fill_w as f32;
                 let knob_y = (track_rc.top + track_rc.bottom) as f32 * 0.5;
-                fill_circle_aa(pixels, total_w, total_h, knob_x, knob_y, 4.5 * scale, fg_r, fg_g, fg_b, 255);
+                fill_circle_aa(
+                    pixels,
+                    total_w,
+                    total_h,
+                    knob_x,
+                    knob_y,
+                    4.5 * scale,
+                    fg_r,
+                    fg_g,
+                    fg_b,
+                    255,
+                );
 
                 // Timestamps below seek bar
                 let time_h = (15. * scale).round() as i32;
@@ -2494,7 +2653,17 @@ mod win {
                 // Right vertical action pill (Like, Repeat, Open Sonora)
                 for (idx, rc) in [(3usize, &cl.like), (4, &cl.repeat), (5, &cl.open)] {
                     if self.card_hovered_btn == Some(idx) {
-                        fill_rounded_rect_aa(pixels, total_w, total_h, rc, 6. * scale, fg_r, fg_g, fg_b, 42);
+                        fill_rounded_rect_aa(
+                            pixels,
+                            total_w,
+                            total_h,
+                            rc,
+                            6. * scale,
+                            fg_r,
+                            fg_g,
+                            fg_b,
+                            42,
+                        );
                     }
                 }
                 let pill_icon_px = (17. * scale).round().max(13.) as u32;
@@ -2502,13 +2671,40 @@ mod win {
                     true => ("heart-filled", (235u8, 68u8, 92u8)),
                     false => ("heart", (dim_r, dim_g, dim_b)),
                 };
-                self.icons.blit(heart_name, pill_icon_px, pixels, total_w, total_h, &cl.like, heart_rgb, 0.96);
+                self.icons.blit(
+                    heart_name,
+                    pill_icon_px,
+                    pixels,
+                    total_w,
+                    total_h,
+                    &cl.like,
+                    heart_rgb,
+                    0.96,
+                );
                 let rep_rgb = match snap.repeat_on {
                     true => (ac_r, ac_g, ac_b),
                     false => (dim_r, dim_g, dim_b),
                 };
-                self.icons.blit("repeat", pill_icon_px, pixels, total_w, total_h, &cl.repeat, rep_rgb, 0.96);
-                self.icons.blit("settings", pill_icon_px, pixels, total_w, total_h, &cl.open, (fg_r, fg_g, fg_b), 0.92);
+                self.icons.blit(
+                    "repeat",
+                    pill_icon_px,
+                    pixels,
+                    total_w,
+                    total_h,
+                    &cl.repeat,
+                    rep_rgb,
+                    0.96,
+                );
+                self.icons.blit(
+                    "settings",
+                    pill_icon_px,
+                    pixels,
+                    total_w,
+                    total_h,
+                    &cl.open,
+                    (fg_r, fg_g, fg_b),
+                    0.92,
+                );
 
                 let dst_pt = POINT { x: left, y: top };
                 let src_pt = POINT { x: 0, y: 0 };
@@ -2555,12 +2751,12 @@ mod win {
             if unsafe { GetCursorPos(&mut pt) }.is_err() {
                 return;
             }
-            let inside_strip = self
-                .last_rect
-                .is_some_and(|r| pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom);
-            let inside_card = self
-                .card_rect
-                .is_some_and(|r| pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom);
+            let inside_strip = self.last_rect.is_some_and(|r| {
+                pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom
+            });
+            let inside_card = self.card_rect.is_some_and(|r| {
+                pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom
+            });
 
             let now = Instant::now();
             if inside_strip || inside_card {
@@ -2785,8 +2981,25 @@ mod win {
                         right: (cx + bar_w * 0.5).ceil() as i32,
                         bottom: (cy + bh * 0.5).ceil() as i32,
                     };
-                    let (r, g, b) = vis_color_at(color, custom_rgb, i as f32 / count.max(1) as f32, lv, fg_rgb, accent_rgb);
-                    fill_rounded_rect_aa(buf, stride, height, &rc, bar_w * 0.5, r, g, b, alpha_base);
+                    let (r, g, b) = vis_color_at(
+                        color,
+                        custom_rgb,
+                        i as f32 / count.max(1) as f32,
+                        lv,
+                        fg_rgb,
+                        accent_rgb,
+                    );
+                    fill_rounded_rect_aa(
+                        buf,
+                        stride,
+                        height,
+                        &rc,
+                        bar_w * 0.5,
+                        r,
+                        g,
+                        b,
+                        alpha_base,
+                    );
                 }
             }
             // 2. Classic bottom-up segmented LED equalizer with bright falling peak-hold caps!
@@ -2801,7 +3014,9 @@ mod win {
                 for i in 0..count {
                     let lv = sample(i);
                     let pk = sample_peak(i);
-                    let lit = ((lv * max_segs as f32).ceil() as usize).max(1).min(max_segs);
+                    let lit = ((lv * max_segs as f32).ceil() as usize)
+                        .max(1)
+                        .min(max_segs);
                     let cx = left as f32 + (i as f32 + 0.5) * step;
                     let x0 = (cx - bar_w * 0.5).floor() as i32;
                     let x1 = (cx + bar_w * 0.5).ceil() as i32;
@@ -2809,16 +3024,53 @@ mod win {
                         let y1 = (bottom - s as f32 * seg_step).round() as i32;
                         let y0 = (y1 as f32 - seg_h).round() as i32;
                         let seg_frac = s as f32 / max_segs as f32;
-                        let (r, g, b) = vis_color_at(color, custom_rgb, i as f32 / count.max(1) as f32, seg_frac, fg_rgb, accent_rgb);
-                        let rc = RECT { left: x0, top: y0, right: x1, bottom: y1 };
-                        fill_rounded_rect_aa(buf, stride, height, &rc, 1. * scale, r, g, b, alpha_base);
+                        let (r, g, b) = vis_color_at(
+                            color,
+                            custom_rgb,
+                            i as f32 / count.max(1) as f32,
+                            seg_frac,
+                            fg_rgb,
+                            accent_rgb,
+                        );
+                        let rc = RECT {
+                            left: x0,
+                            top: y0,
+                            right: x1,
+                            bottom: y1,
+                        };
+                        fill_rounded_rect_aa(
+                            buf,
+                            stride,
+                            height,
+                            &rc,
+                            1. * scale,
+                            r,
+                            g,
+                            b,
+                            alpha_base,
+                        );
                     }
                     // Floating peak-hold cap
                     let pk_s = ((pk * max_segs as f32).floor() as usize).min(max_segs - 1);
                     let py1 = (bottom - pk_s as f32 * seg_step).round() as i32;
                     let py0 = (py1 as f32 - (seg_h * 0.7).max(2.)).round() as i32;
-                    let prc = RECT { left: x0, top: py0, right: x1, bottom: py1 };
-                    fill_rounded_rect_aa(buf, stride, height, &prc, 1. * scale, 255, 255, 255, alpha_base);
+                    let prc = RECT {
+                        left: x0,
+                        top: py0,
+                        right: x1,
+                        bottom: py1,
+                    };
+                    fill_rounded_rect_aa(
+                        buf,
+                        stride,
+                        height,
+                        &prc,
+                        1. * scale,
+                        255,
+                        255,
+                        255,
+                        alpha_base,
+                    );
                 }
             }
             // 3. Stacked LED Dot Matrix — columns of crisp glowing orbs rising from floor!
@@ -2831,19 +3083,50 @@ mod win {
                 for i in 0..count {
                     let lv = sample(i);
                     let pk = sample_peak(i);
-                    let lit = ((lv * max_rows as f32).round() as usize).max(1).min(max_rows);
+                    let lit = ((lv * max_rows as f32).round() as usize)
+                        .max(1)
+                        .min(max_rows);
                     let pk_row = ((pk * max_rows as f32).floor() as usize).min(max_rows - 1);
                     let cx = left as f32 + (i as f32 + 0.5) * step;
                     for row in 0..max_rows {
                         let cy = bottom - row as f32 * pitch;
                         let frac = row as f32 / max_rows as f32;
-                        let (r, g, b) = vis_color_at(color, custom_rgb, i as f32 / count.max(1) as f32, frac, fg_rgb, accent_rgb);
+                        let (r, g, b) = vis_color_at(
+                            color,
+                            custom_rgb,
+                            i as f32 / count.max(1) as f32,
+                            frac,
+                            fg_rgb,
+                            accent_rgb,
+                        );
                         if row < lit {
                             fill_circle_aa(buf, stride, height, cx, cy, rad, r, g, b, alpha_base);
                         } else if row == pk_row && pk > 0.12 {
-                            fill_circle_aa(buf, stride, height, cx, cy, rad * 0.9, 255, 255, 255, (alpha_base as f32 * 0.85) as u8);
+                            fill_circle_aa(
+                                buf,
+                                stride,
+                                height,
+                                cx,
+                                cy,
+                                rad * 0.9,
+                                255,
+                                255,
+                                255,
+                                (alpha_base as f32 * 0.85) as u8,
+                            );
                         } else {
-                            fill_circle_aa(buf, stride, height, cx, cy, rad * 0.55, r, g, b, (alpha_base as f32 * 0.16) as u8);
+                            fill_circle_aa(
+                                buf,
+                                stride,
+                                height,
+                                cx,
+                                cy,
+                                rad * 0.55,
+                                r,
+                                g,
+                                b,
+                                (alpha_base as f32 * 0.16) as u8,
+                            );
                         }
                     }
                 }
@@ -2887,7 +3170,16 @@ mod win {
                         let d = (y as f32 + 0.5 - wave_y).abs();
                         let cov = (1. - d / (thick + 0.6)).clamp(0., 1.);
                         if cov > 0. {
-                            blend_pixel(buf, stride, x, y, r, g, b, (cov * alpha_base as f32) as u8);
+                            blend_pixel(
+                                buf,
+                                stride,
+                                x,
+                                y,
+                                r,
+                                g,
+                                b,
+                                (cov * alpha_base as f32) as u8,
+                            );
                         }
                     }
                 }
@@ -2937,7 +3229,11 @@ mod win {
     }
 
     fn find_window(class: PCWSTR) -> Option<HWND> {
-        unsafe { FindWindowW(class, None).ok().filter(|hwnd| !hwnd.0.is_null()) }
+        unsafe {
+            FindWindowW(class, None)
+                .ok()
+                .filter(|hwnd| !hwnd.0.is_null())
+        }
     }
 
     unsafe fn window_class(hwnd: HWND) -> String {
@@ -2998,11 +3294,8 @@ mod win {
                         if GetWindowRect(shell, &mut shell_rect).is_ok()
                             && shell_rect.right > shell_rect.left
                         {
-                            let intervals = read_occupied_bounds(
-                                automation.as_ref(),
-                                shell,
-                                &shell_rect,
-                            );
+                            let intervals =
+                                read_occupied_bounds(automation.as_ref(), shell, &shell_rect);
                             if !intervals.is_empty() {
                                 let changed = intervals != last_intervals;
                                 if changed {
@@ -3152,7 +3445,11 @@ mod win {
                 bar_w,
                 out: &mut out,
             };
-            let _ = EnumChildWindows(Some(shell), Some(enum_cb), LPARAM(&mut ctx as *mut _ as isize));
+            let _ = EnumChildWindows(
+                Some(shell),
+                Some(enum_cb),
+                LPARAM(&mut ctx as *mut _ as isize),
+            );
 
             // 2. Host-inclusive UI Automation query (exact parity with NativeTaskbarAutomation.cs:
             //    checks every immediate Explorer child *itself* AND all its interactive descendants).
@@ -3162,8 +3459,8 @@ mod win {
                     UIA_ProcessIdPropertyId,
                     &VARIANT::from(owner_pid as i32),
                 )
-                && let Ok(visible_cond) =
-                    automation.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))
+                && let Ok(visible_cond) = automation
+                    .CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))
             {
                 let interactive_types = [
                     UIA_ButtonControlTypeId,
@@ -3504,7 +3801,8 @@ mod win {
                             && y < layout.btns[2].bottom
                         {
                             StripAction::Next
-                        } else if state.last_snapshot.card_enabled && state.last_snapshot.has_track {
+                        } else if state.last_snapshot.card_enabled && state.last_snapshot.has_track
+                        {
                             if state.card_open {
                                 state.hide_card();
                             } else {
@@ -3615,10 +3913,22 @@ mod tests {
     #[test]
     fn free_space_avoids_start_links_centered_icons_and_tray() {
         let occupied = [
-            Interval { start: 0., end: 96. },     // Start + Task View
-            Interval { start: 96., end: 162. },   // || Links >>
-            Interval { start: 500., end: 820. },  // Centered app icons
-            Interval { start: 1120., end: 1366. }, // Argus + tray + clock
+            Interval {
+                start: 0.,
+                end: 96.,
+            }, // Start + Task View
+            Interval {
+                start: 96.,
+                end: 162.,
+            }, // || Links >>
+            Interval {
+                start: 500.,
+                end: 820.,
+            }, // Centered app icons
+            Interval {
+                start: 1120.,
+                end: 1366.,
+            }, // Argus + tray + clock
         ];
         // Left prefers the gap after Links (172..490), never overlapping Start/Task View/Links!
         let left = try_place_free_space(1366., 280., -1., &occupied, 10., 110.).unwrap();
