@@ -34,8 +34,20 @@ jobs:
           - target: x86_64-pc-windows-msvc
             os: windows-latest
             ext: .exe
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
+            ext: .exe
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-22.04
+            ext: ""
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04-arm
+            ext: ""
+          - target: aarch64-apple-darwin
+            os: macos-15
+            ext: ""
+          - target: x86_64-apple-darwin
+            os: macos-15
             ext: ""
     steps:
       - uses: actions/checkout@v4
@@ -64,13 +76,17 @@ jobs:
             libasound2-dev libfontconfig1-dev libfreetype-dev \
             libx11-dev libxcb1-dev libxcursor-dev libxi-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libvulkan-dev libdbus-1-dev
+            libvulkan-dev libdbus-1-dev file
 
       - name: Install Rust toolchain
         shell: bash
         run: |
           rustup toolchain install
           rustup target add ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
 
       - name: Build release binary
         shell: bash
@@ -80,7 +96,7 @@ jobs:
           set -euo pipefail
           cargo build --release --package sonora --target "$TARGET"
 
-      - name: Stage release artifacts
+      - name: Stage Windows / Linux / macOS artifacts
         shell: bash
         env:
           VERSION: ${{ steps.meta.outputs.version }}
@@ -89,7 +105,73 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp "target/$TARGET/release/sonora$EXT" "dist/OnePlayer-$VERSION-$TARGET$EXT"
+          BIN="target/$TARGET/release/sonora$EXT"
+
+          case "$RUNNER_OS" in
+            Windows)
+              cp "$BIN" "dist/OnePlayer-$VERSION-$TARGET.exe"
+              ;;
+
+            Linux)
+              cp "$BIN" "dist/OnePlayer-$VERSION-$TARGET"
+              # Also package a universal AppImage (works on Ubuntu, Fedora, Arch, Mint, Debian, openSUSE).
+              if [ "$TARGET" = "x86_64-unknown-linux-gnu" ]; then
+                APPDIR="$PWD/OnePlayer.AppDir"
+                rm -rf "$APPDIR"
+                mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/icons/hicolor/256x256/apps" "$APPDIR/usr/share/applications"
+                cp "$BIN" "$APPDIR/usr/bin/oneplayer"
+                chmod +x "$APPDIR/usr/bin/oneplayer"
+                cp "assets/linux/icons/hicolor/256x256/apps/sonora.png" "$APPDIR/oneplayer.png"
+                cp "assets/linux/icons/hicolor/256x256/apps/sonora.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/oneplayer.png"
+                cat > "$APPDIR/oneplayer.desktop" <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=OnePlayer
+          Exec=oneplayer
+          Icon=oneplayer
+          Categories=AudioVideo;Audio;Music;Player;
+          EOF
+                cp "$APPDIR/oneplayer.desktop" "$APPDIR/usr/share/applications/oneplayer.desktop"
+                cat > "$APPDIR/AppRun" <<'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/bin/oneplayer" "$@"
+          EOF
+                chmod +x "$APPDIR/AppRun"
+                curl -fsSL -o appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+                chmod +x appimagetool
+                ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool "$APPDIR" "dist/OnePlayer-$VERSION-x86_64.AppImage" || echo "AppImage step skipped"
+              fi
+              ;;
+
+            macOS)
+              APP="$PWD/OnePlayer.app"
+              rm -rf "$APP"
+              mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+              cp "$BIN" "$APP/Contents/MacOS/OnePlayer"
+              chmod +x "$APP/Contents/MacOS/OnePlayer"
+              cp "assets/macos/sonora.icns" "$APP/Contents/Resources/OnePlayer.icns"
+              cat > "$APP/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>OnePlayer</string>
+            <key>CFBundleDisplayName</key><string>OnePlayer</string>
+            <key>CFBundleIdentifier</key><string>io.github.ray2118-chaos.oneplayer</string>
+            <key>CFBundleExecutable</key><string>OnePlayer</string>
+            <key>CFBundleIconFile</key><string>OnePlayer</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleVersion</key><string>$VERSION</string>
+            <key>CFBundleShortVersionString</key><string>$VERSION</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+              codesign --force --deep --sign - "$APP" || true
+              hdiutil create -volname "OnePlayer" -srcfolder "$APP" -ov -format UDZO "dist/OnePlayer-$VERSION-$TARGET.dmg"
+              ;;
+          esac
 
       - uses: actions/upload-artifact@v4
         with:
