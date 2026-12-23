@@ -18,6 +18,10 @@ menu-remove-tracks-from-history = { $count ->
    *[other] Remove { $count } tracks from history
 }
 menu-download = Download
+menu-save-audio-files = { $count ->
+    [one] Download audio file
+   *[other] Download { $count } audio files
+}
 menu-remove-download = Remove download
 menu-downloading = Downloading. Click to stop
 menu-start-radio = Start radio
@@ -183,7 +187,7 @@ confirm-delete-track-files = { $count ->
    *[other] The { $count } files will be permanently deleted from disk. This cannot be undone.
     }
 confirm-uninstall-widevine-title = Uninstall the Widevine module?
-confirm-uninstall-widevine = Sonora deletes the copy it downloaded from Google. { -protected-tracks } stop playing until it is downloaded again.
+confirm-uninstall-widevine = Sonora deletes the copy it downloaded from Google. Apple Music tracks and label releases on SoundCloud stop playing until it is downloaded again.
 confirm-remove-soloist-title = Remove Soloist?
 confirm-remove-soloist = Sonora deletes the Soloist program, your API key and its sign-in. Spotify goes back to the built-in player.
 confirm-remove-downloads-title = Remove all downloads?

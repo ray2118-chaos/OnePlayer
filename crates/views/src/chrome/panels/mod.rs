@@ -24,7 +24,7 @@ use gpui::{
 use i18n::t;
 use router::Destination;
 use state::{Item, Slot, Sonora, Variant};
-use ui::{ActiveTheme as _, Button, Flight, Springs, Sprung, Text};
+use ui::{ActiveTheme as _, ArrowRing, Button, Flight, Springs, Sprung, Text};
 
 pub(crate) use self::tools::Look;
 use self::tools::tool;
@@ -1257,10 +1257,80 @@ pub(crate) fn control(
         return None;
     }
     let id = SharedString::from(format!("{}-{}", slot.id(), item.id()));
-    let button = lit(item, slot, face(item, slot, variant, id, cx), cx)
+    let key = tool.label_for(cx);
+    let glyph = tool.icon_for(cx);
+    let progress = tool.progress(cx);
+    let base = match (progress, glyph == icon(item) && key == label(item)) {
+        (None, true) => face(item, slot, variant, id.clone(), cx),
+        (None, false) => custom_face(slot, variant, id.clone(), key, Some(glyph), None, cx),
+        (Some(done), _) => {
+            let theme = *cx.theme();
+            let ring = ArrowRing::new(SharedString::from(format!("{id}-ring")), done)
+                .color(theme.primary);
+            custom_face(slot, variant, id.clone(), key, None, Some(ring), cx)
+        }
+    };
+    let button = lit(item, slot, base, cx)
         .disabled(!tool.enabled(cx))
         .on_click(move |_, window, cx| tool.press(window, cx));
     Some(button.into_any_element())
+}
+
+/// Builds a panel item button with a dynamic icon or leading replacement element (such as an
+/// `ArrowRing` replacing the download arrow while a download is running).
+fn custom_face(
+    slot: Slot,
+    variant: Variant,
+    id: SharedString,
+    key: &'static str,
+    glyph: Option<&'static str>,
+    leading: Option<ArrowRing>,
+    cx: &App,
+) -> Button {
+    let theme = *cx.theme();
+    let accent = theme.sidebar_accent;
+    let button = match (slot.stacks(), variant) {
+        (true, Variant::Full) => {
+            let row = nav_row(id, key, theme.muted_foreground, accent);
+            return match (glyph, leading) {
+                (_, Some(ring)) => row.leading(ring),
+                (Some(g), None) => row.icon(g),
+                (None, None) => row,
+            };
+        }
+        (true, Variant::Compact) => {
+            let button = Button::new(id).ghost().size_8().px_0().tooltip_trailing(key);
+            return match (glyph, leading) {
+                (_, Some(ring)) => button.leading(ring),
+                (Some(g), None) => button.icon(g),
+                (None, None) => button,
+            };
+        }
+        (false, Variant::Full) => Button::new(id)
+            .ghost()
+            .small()
+            .label(i18n::lookup(key, None)),
+        (false, Variant::Compact) => match slot.in_player_bar() {
+            true => Button::new(id).ghost().small(),
+            false => Button::new(id).ghost().size_8().px_0(),
+        },
+    };
+    let button = match (glyph, leading) {
+        (_, Some(ring)) => button.leading(ring),
+        (Some(g), None) => button.icon(g),
+        (None, None) => button,
+    };
+    let button = match (slot.in_player_bar(), variant) {
+        (_, Variant::Full) => button,
+        (true, Variant::Compact) => button.tooltip_above(key),
+        (false, Variant::Compact) => button.tooltip(key),
+    };
+    match slot.in_player_bar() {
+        true => button,
+        false => button
+            .hover(move |style| style.bg(accent))
+            .active(move |style| style.bg(accent)),
+    }
 }
 
 /// Whether what `item` opens is on show, or `None` for an item that opens nothing to light it by.

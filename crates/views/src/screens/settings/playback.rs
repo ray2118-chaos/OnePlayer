@@ -5,7 +5,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, Div, MouseUpEvent, SharedString, Window, div, relative};
 use i18n::t;
 use music::drm::Origin;
-use music::features::{AiMarks, SkipSegments, Transcodes};
+use music::features::{AiMarks, AudioFallback, SkipSegments, Transcodes};
 use music::{Codec, Encoding, Offer, Quality, Transcode};
 use state::{CdmState, Shelf, Sleep, SoloistState};
 use ui::{ActiveTheme as _, Button, Label, MenuItem, OptionCard, Picker, Scrubber, Switch, Text};
@@ -63,6 +63,12 @@ impl SettingsView {
         if self.soloist.read(cx).shown(cx) {
             groups.push(Group::new("settings-group-soloist").rows([Slot::Soloist]));
         }
+        if session
+            .provider_slug()
+            .is_some_and(|slug| music::credentials::kind(slug) == "spotify")
+        {
+            groups.push(Group::new("settings-group-spotify-fallback").rows([Slot::SpotifyFallback]));
+        }
         groups.extend(self.sessions_groups(cx));
         groups.extend(self.connect_groups(cx));
         groups
@@ -72,6 +78,27 @@ impl SettingsView {
     pub(super) fn widevine_detail(&self, cx: &App) -> SharedString {
         let (detail, _) = widevine_copy(self.drm.read(cx).state());
         i18n::lookup(detail, None)
+    }
+
+    pub(super) fn spotify_fallback_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let chosen = self.settings.read(cx).spotify_fallback();
+        let picker = Picker::new(
+            "spotify-fallback-picker",
+            &self.popovers,
+            i18n::lookup(chosen.key(), None),
+        )
+        .width(Picker::NARROW)
+        .items(AudioFallback::ALL.iter().copied().map(|source| {
+            MenuItem::new(source.id(), i18n::lookup(source.key(), None))
+                .selected(source == chosen)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings
+                        .update(cx, |settings, cx| settings.set_spotify_fallback(source, cx));
+                    this.popovers.close();
+                    cx.notify();
+                }))
+        }));
+        Row::picker(t!("settings-spotify-fallback"), picker).into_any_element()
     }
 
     pub(super) fn playback_row(&self, cx: &mut Context<Self>) -> AnyElement {

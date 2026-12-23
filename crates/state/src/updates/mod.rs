@@ -21,7 +21,7 @@ use staged::Staged;
 
 pub use staged::start_staged;
 
-const RELEASES: &str = "https://api.github.com/repos/sonorahq/sonora/releases";
+const RELEASES: &str = "https://api.github.com/repos/ray2118-chaos/OnePlayer/releases";
 const SUMS: &str = "SHA256SUMS";
 /// The tag of the one nightly prerelease. The older `nightly` release is immutable and frozen, so
 /// its tag can never be reused.
@@ -45,7 +45,7 @@ static STAGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub(crate) const AGENT: &str = concat!(
     "sonora/",
     env!("CARGO_PKG_VERSION"),
-    " (https://github.com/sonorahq/sonora)"
+    " (https://github.com/ray2118-chaos/OnePlayer)"
 );
 
 /// The builds Sonora updates to. Stable follows tagged releases, and Nightly follows the build

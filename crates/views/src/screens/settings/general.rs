@@ -1,9 +1,9 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, SharedString};
+use gpui::{AnyElement, Context, PathPromptOptions, SharedString, div, px};
 use i18n::{Language, t};
 use router::Screen;
-use state::Source;
-use ui::{MenuItem, Picker, Switch};
+use state::{AppIconPreset, Source};
+use ui::{ActiveTheme as _, Button, MenuItem, Picker, Switch};
 
 use super::Row;
 use super::{Group, LANGUAGES, SettingsView, Slot};
@@ -26,6 +26,7 @@ impl SettingsView {
             Group::new("settings-group-window")
                 .rows([Slot::Tray, Slot::TrayIcon, Slot::NowPlayingOnFileOpen])
                 .rows(taskbar_slots()),
+            Group::new("settings-group-branding").rows([Slot::AppName, Slot::AppIcon]),
             Group::new("settings-group-context-menus").rows([Slot::AdaptiveMenu]),
         ]
     }
@@ -212,6 +213,108 @@ impl SettingsView {
                     .update(cx, |settings, cx| settings.set_launch_at_login(!on, cx));
             })),
         )
+        .into_any_element()
+    }
+
+    pub(super) fn app_name_row(&self, _cx: &mut Context<Self>) -> AnyElement {
+        Row::new(
+            t!("settings-app-name"),
+            div()
+                .w(px(210.))
+                .child(self.app_name_input.clone())
+                .into_any_element(),
+        )
+        .detail(t!("settings-app-name-detail"))
+        .into_any_element()
+    }
+
+    pub(super) fn app_icon_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let settings = self.settings.read(cx);
+        let chosen = settings.app_icon();
+        let custom_path = settings.app_icon_path();
+        let current = i18n::lookup(chosen.key(), None);
+        let picker = Picker::new("app-icon-preset", &self.popovers, current)
+            .width(Picker::NARROW)
+            .items(AppIconPreset::ALL.iter().copied().map(|preset| {
+                MenuItem::new(preset.id(), i18n::lookup(preset.key(), None))
+                    .selected(preset == chosen)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.settings
+                            .update(cx, |settings, cx| settings.set_app_icon(preset, cx));
+                        cx.notify();
+                    }))
+            }));
+
+        let file_label = custom_path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned());
+
+        let choose = Button::new("app-icon-choose")
+            .label(t!("settings-background-image-choose"))
+            .small()
+            .outline()
+            .on_click(cx.listener(|this, _, _, cx| {
+                let paths = cx.prompt_for_paths(PathPromptOptions {
+                    files: true,
+                    directories: false,
+                    multiple: false,
+                    prompt: None,
+                });
+                this.background_task = Some(cx.spawn(async move |this, cx| {
+                    let Ok(Ok(Some(picked))) = paths.await else {
+                        return;
+                    };
+                    let Some(path) = picked.into_iter().next() else {
+                        return;
+                    };
+                    this.update(cx, |this, cx| {
+                        this.settings.update(cx, |settings, cx| {
+                            settings.set_app_icon_path(Some(path), cx);
+                            settings.set_app_icon(AppIconPreset::Custom, cx);
+                        });
+                        cx.notify();
+                    })
+                    .ok();
+                }));
+            }));
+
+        Row::new(
+            t!("settings-app-icon"),
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .when_some(file_label, |this, name| {
+                    this.child(
+                        div()
+                            .max_w(px(140.))
+                            .truncate()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(name),
+                    )
+                })
+                .child(picker)
+                .child(choose)
+                .when(chosen != AppIconPreset::Default || custom_path.is_some(), |this| {
+                    this.child(
+                        Button::new("app-icon-reset")
+                            .label(t!("settings-download-folder-reset"))
+                            .small()
+                            .ghost()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings.update(cx, |settings, cx| {
+                                    settings.set_app_icon(AppIconPreset::Default, cx);
+                                    settings.set_app_icon_path(None, cx);
+                                });
+                                cx.notify();
+                            })),
+                    )
+                })
+                .into_any_element(),
+        )
+        .detail(t!("settings-app-icon-detail"))
         .into_any_element()
     }
 

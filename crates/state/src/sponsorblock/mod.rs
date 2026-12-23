@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use gpui::{App, Context, Entity, Task};
-use logic::sections::Sections;
 use moka::sync::Cache;
 use music::features::SkipSegments;
 use music::{SkipSegment, TrackId};
@@ -13,6 +12,8 @@ use crate::{
 
 const CACHE_CAPACITY: u64 = 32;
 const CACHE_TTL: Duration = Duration::from_secs(15 * 60);
+/// A skipped section starting this close to zero still opens the track.
+const OPENING: Duration = Duration::from_secs(1);
 
 /// Follows local YouTube playback and seeks over sections marked by SponsorBlock.
 pub struct SponsorBlock {
@@ -20,8 +21,10 @@ pub struct SponsorBlock {
     session: Entity<Session>,
     settings: Entity<AppSettings>,
     video: Option<String>,
-    sections: Sections,
+    segments: Vec<SkipSegment>,
     cache: Cache<String, Vec<SkipSegment>>,
+    /// The last attempted skip, until the engine confirms it landed outside that section.
+    skipped: Option<usize>,
     lookup: Option<Task<()>>,
     cancel: Option<tokio::sync::oneshot::Sender<()>>,
 }
@@ -58,7 +61,12 @@ impl SponsorBlock {
                 cx.notify();
             }
             PlaybackEvent::Seeked => {
-                this.sections.seeked(playback.read(cx).position());
+                let at = playback.read(cx).position();
+                if let Some(segment) = this.skipped.and_then(|index| this.segments.get(index))
+                    && (at < segment.start || at >= segment.end)
+                {
+                    this.skipped = None;
+                }
             }
             _ => {}
         })
@@ -68,11 +76,12 @@ impl SponsorBlock {
             session,
             settings,
             video: None,
-            sections: Sections::default(),
+            segments: Vec::new(),
             cache: Cache::builder()
                 .max_capacity(CACHE_CAPACITY)
                 .time_to_live(CACHE_TTL)
                 .build(),
+            skipped: None,
             lookup: None,
             cancel: None,
         }
@@ -82,7 +91,8 @@ impl SponsorBlock {
         self.cancel = None;
         self.lookup = None;
         self.video = None;
-        self.sections.clear();
+        self.segments.clear();
+        self.skipped = None;
     }
 
     /// Whether the provider holding `id` knows sections to skip in its tracks.
@@ -113,7 +123,26 @@ impl SponsorBlock {
         let Some(duration) = self.applied(cx) else {
             return Vec::new();
         };
-        self.sections.ranges(duration)
+        let mut ranges: Vec<(f32, f32)> = Vec::new();
+        for segment in self
+            .segments
+            .iter()
+            .filter(|segment| segment.matches_duration(duration))
+        {
+            let start = (segment.start.as_secs_f64() / duration.as_secs_f64()).clamp(0., 1.) as f32;
+            let end = (segment.end.as_secs_f64() / duration.as_secs_f64()).clamp(0., 1.) as f32;
+            if end <= start {
+                continue;
+            }
+            if let Some(last) = ranges.last_mut()
+                && start <= last.1
+            {
+                last.1 = last.1.max(end);
+            } else {
+                ranges.push((start, end));
+            }
+        }
+        ranges
     }
 
     /// A lookup never holds up playback; changing tracks or disabling the setting drops it.
@@ -137,7 +166,7 @@ impl SponsorBlock {
                 && let Some(skips) = skips
             {
                 if let Some(segments) = self.cache.get(&video) {
-                    self.sections.put(segments);
+                    self.segments = segments;
                     self.mark_lead_in(cx);
                     self.skip(cx);
                     return;
@@ -161,7 +190,7 @@ impl SponsorBlock {
                         match found {
                             Ok(segments) => {
                                 this.cache.insert(video.clone(), segments.clone());
-                                this.sections.put(segments);
+                                this.segments = segments;
                             }
                             Err(error) => log::warn!("sponsorblock: {error:#}"),
                         }
@@ -179,9 +208,21 @@ impl SponsorBlock {
     /// Tells playback where the music starts when a skipped section opens the current track,
     /// so the previous button goes back right after that skip instead of restarting.
     fn mark_lead_in(&mut self, cx: &mut Context<Self>) {
-        let end = self
-            .applied(cx)
-            .and_then(|duration| self.sections.lead_in(duration));
+        let end = self.applied(cx).and_then(|duration| {
+            // Join only touching sections, as `skip` does, so a restart drops no music.
+            let mut end: Option<Duration> = None;
+            for segment in self
+                .segments
+                .iter()
+                .filter(|segment| segment.matches_duration(duration))
+            {
+                if segment.start > end.unwrap_or(OPENING) {
+                    break;
+                }
+                end = Some(end.map_or(segment.end, |end| end.max(segment.end)));
+            }
+            end.map(|end| end.min(duration))
+        });
         let stored = self
             .playback
             .read(cx)
@@ -205,7 +246,28 @@ impl SponsorBlock {
             .track()
             .map(|track| track.duration)
             .unwrap_or_default();
-        if let Some(end) = self.sections.skip(at, duration) {
+        let Some(index) = self.segments.iter().position(|segment| {
+            segment.matches_duration(duration) && at >= segment.start && at < segment.end
+        }) else {
+            return;
+        };
+        if self.skipped == Some(index) {
+            return;
+        }
+        let segment = self.segments[index];
+        // Join only sections matching this recording, even when categories overlap.
+        let mut end = segment.end;
+        for next in &self.segments[index + 1..] {
+            if next.start > end {
+                break;
+            }
+            if next.matches_duration(duration) {
+                end = end.max(next.end);
+            }
+        }
+        let end = end.min(duration);
+        if end > at {
+            self.skipped = Some(index);
             self.playback.update(cx, |playback, cx| {
                 playback.locally(cx, |playback, cx| playback.seek(end, cx));
             });

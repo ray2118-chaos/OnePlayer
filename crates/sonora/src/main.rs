@@ -13,6 +13,7 @@ mod http;
 mod logging;
 mod memory;
 mod single;
+mod taskbar_strip;
 #[cfg(windows)]
 mod thumbbar;
 mod tray;
@@ -62,8 +63,6 @@ const THUMBNAILS: [fn(&str, u32) -> Option<String>; 8] = [
 
 fn main() -> ExitCode {
     memory::tune();
-    // The services Sonora talks to hear the version of this app, not that of the shared crates.
-    agent::introduce(env!("CARGO_PKG_VERSION"));
     if let Some(code) = webview::probed() {
         exit(code);
     }
@@ -230,6 +229,7 @@ fn main() -> ExitCode {
         memory::watch(cx);
 
         open_window(cx).detach();
+        taskbar_strip::install(cx);
         let session = Sonora::global(cx).session.clone();
         session.update(cx, |session, cx| session.restore(cx));
 
@@ -654,7 +654,7 @@ fn open_window(cx: &mut App) -> gpui::Task<()> {
             state::attach_remote(handle, cx);
             #[cfg(windows)]
             if let Some(handle) = handle {
-                app_icon::install(handle);
+                app_icon::install(handle, cx);
                 thumbbar::install(window.window_handle().window_id(), handle, cx);
             }
             #[cfg(windows)]

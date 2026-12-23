@@ -8,7 +8,7 @@ use serde::Deserialize;
 use crate::updates::AGENT;
 use crate::{Io, Network};
 
-const REPOSITORY: &str = "https://api.github.com/repos/sonorahq/sonora";
+const REPOSITORY: &str = "https://api.github.com/repos/ray2118-chaos/OnePlayer";
 /// The most GitHub hands back in one page of contributors or commits.
 const PAGE: usize = 100;
 /// How many pages of contributors a load reads at most, so a runaway list stays bounded.

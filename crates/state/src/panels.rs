@@ -58,6 +58,8 @@ pub enum Item {
     MiniPlayer,
     Lyrics,
     Queue,
+    /// The button that saves the song playing as a plain audio file with yt-dlp.
+    Download,
     /// The right panel's list of who listens along in a Sonora Session.
     Members,
     /// The right panel's comments on the song playing.
@@ -148,7 +150,7 @@ impl Slot {
 }
 
 impl Item {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Home,
         Self::Search,
         Self::Picks,
@@ -168,6 +170,7 @@ impl Item {
         Self::MiniPlayer,
         Self::Lyrics,
         Self::Queue,
+        Self::Download,
         Self::Members,
         Self::Comments,
         Self::Sessions,
@@ -200,6 +203,7 @@ impl Item {
             Self::MiniPlayer => "mini-player-button",
             Self::Lyrics => "lyrics",
             Self::Queue => "queue",
+            Self::Download => "download",
             Self::Members => "members",
             Self::Comments => "comments",
             Self::Sessions => "sessions",
@@ -240,7 +244,7 @@ impl Default for Panels {
                 Vec::new(),
                 vec![Home, Search, History],
                 vec![Songs, Albums, Artists, Playlists, Radio],
-                vec![Sessions, Comments, Lyrics, Queue],
+                vec![Sessions, Comments, Lyrics, Queue, Download],
                 vec![Fullscreen],
             ],
         }

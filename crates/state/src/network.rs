@@ -1,10 +1,21 @@
+use std::time::Duration;
+
 use gpui::{App, Context, Entity, EventEmitter, Task};
 
-use logic::library::Shelf;
-use logic::session::{PATIENCE, PROBE};
-
+use crate::library::Shelf;
 use crate::session::Session;
 use crate::{AppSettings, Io, Sonora};
+
+/// How long to wait before each check of whether the network is back. The last one repeats
+/// for as long as the network stays gone.
+const PROBE: [Duration; 4] = [
+    Duration::from_secs(3),
+    Duration::from_secs(5),
+    Duration::from_secs(10),
+    Duration::from_secs(30),
+];
+/// How long a check may take before it counts as a failure.
+const PATIENCE: Duration = Duration::from_secs(4);
 
 /// Raised when the network came back, so a screen that gave up can load again.
 pub struct Reconnected;

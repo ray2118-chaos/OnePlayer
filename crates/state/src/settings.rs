@@ -17,25 +17,19 @@ pub(crate) use self::themes::{is_own_link, read_link as read_theme_link};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use archive::equalizer::{
-    DeviceRule, PROFILES_DIRECTORY, Profile, ProfileFiles, load_profiles, settle_rules,
-};
-use archive::files::replace;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use gpui::WindowDecorations;
 use gpui::{
     App, Bounds, Context, DisplayId, EventEmitter, Pixels, Size, Subscription, Task, Window,
     WindowBounds, point, px, size,
 };
-use logic::lyrics::sources::{
-    LYRICS_SOURCES, RomanizationScripts, lyrics_priority, place_lyrics_provider,
-};
-use logic::queue::gap_target;
+use lyrics::LOCAL;
 use music::{Codec, Quality, Transcode, WritingSystem};
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use rusqlite::{OptionalExtension, params};
@@ -45,11 +39,13 @@ use ui::{
     Layout, Look, Mode, Pace, Pin, Rounding, RowSize, Sorting, Stillness, ThemeKind, ThemeOverrides,
 };
 
+use self::equalizer::{Profile, ProfileFiles};
+use crate::equalizer::DeviceRule;
 use crate::panels::{Item, Panels, StoredPanels};
 use crate::pins::PinSort;
-use crate::queue::Resume;
+use crate::queue::{Resume, gap_target};
 use crate::updates::{Channel, updates_itself};
-use crate::{Hit, Outcome, Repeat, Shuffle, Sonora, Toasts};
+use crate::{Hit, Outcome, Repeat, Sonora, Toasts};
 
 /// How Sonora is named on the device list of the provider's apps. `Both` is the app's name with
 /// the computer's in brackets, so two machines on one account tell apart.
@@ -247,6 +243,60 @@ pub enum SideTab {
     Comments,
 }
 
+/// The writing systems lyrics romanization applies to. Only CJK are enabled by default.
+/// A partial table in `settings.toml` keeps the defaults for the scripts it leaves out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RomanizationScripts {
+    japanese: bool,
+    chinese: bool,
+    korean: bool,
+    cyrillic: bool,
+    greek: bool,
+    arabic: bool,
+    other: bool,
+}
+
+impl RomanizationScripts {
+    pub fn contains(self, writing_system: WritingSystem) -> bool {
+        match writing_system {
+            WritingSystem::Japanese => self.japanese,
+            WritingSystem::Chinese => self.chinese,
+            WritingSystem::Korean => self.korean,
+            WritingSystem::Cyrillic => self.cyrillic,
+            WritingSystem::Greek => self.greek,
+            WritingSystem::Arabic => self.arabic,
+            WritingSystem::Other => self.other,
+        }
+    }
+
+    fn set(&mut self, writing_system: WritingSystem, enabled: bool) {
+        match writing_system {
+            WritingSystem::Japanese => self.japanese = enabled,
+            WritingSystem::Chinese => self.chinese = enabled,
+            WritingSystem::Korean => self.korean = enabled,
+            WritingSystem::Cyrillic => self.cyrillic = enabled,
+            WritingSystem::Greek => self.greek = enabled,
+            WritingSystem::Arabic => self.arabic = enabled,
+            WritingSystem::Other => self.other = enabled,
+        }
+    }
+}
+
+impl Default for RomanizationScripts {
+    fn default() -> Self {
+        Self {
+            japanese: true,
+            chinese: true,
+            korean: true,
+            cyrillic: false,
+            greek: false,
+            arabic: false,
+            other: false,
+        }
+    }
+}
+
 /// The views of the fullscreen player the visualizer is drawn in. Only the cover has it by
 /// default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -367,6 +417,22 @@ const DEFAULT_LYRICS_SCALE: f32 = 1.;
 const DEFAULT_STARTUP: &str = "home";
 /// "Whatever the platform uses".
 pub const SYSTEM_FONT: &str = "auto";
+/// Every lyrics source Sonora knows by the name its provider reports, in the order a fresh
+/// install prefers them.
+pub const LYRICS_SOURCES: [&str; 12] = [
+    LOCAL,
+    "Subsonic",
+    "Jellyfin",
+    "Plex",
+    lyrics::UNISON,
+    "Apple Music",
+    "Spotify",
+    "YouTube Music",
+    "LrcLib",
+    "Kugou",
+    "NetEase",
+    "Genius",
+];
 
 /// A pin together with the provider it belongs to. The pin is flattened so the stored JSON
 /// reads as a pin with one extra `slug` key.
@@ -415,6 +481,67 @@ struct Values {
     keybinds: BTreeMap<String, Vec<String>>,
 }
 
+/// Built-in runtime icon preset (or custom image file) for the window, taskbar and tray icon.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AppIconPreset {
+    #[default]
+    Default,
+    Spotify,
+    YouTubeMusic,
+    AppleMusic,
+    SoundCloud,
+    Vinyl,
+    Custom,
+}
+
+impl AppIconPreset {
+    pub const ALL: &'static [Self] = &[
+        Self::Default,
+        Self::Spotify,
+        Self::YouTubeMusic,
+        Self::AppleMusic,
+        Self::SoundCloud,
+        Self::Vinyl,
+        Self::Custom,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Spotify => "spotify",
+            Self::YouTubeMusic => "youtube-music",
+            Self::AppleMusic => "apple-music",
+            Self::SoundCloud => "soundcloud",
+            Self::Vinyl => "vinyl",
+            Self::Custom => "custom",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Self {
+        match id {
+            "spotify" => Self::Spotify,
+            "youtube-music" => Self::YouTubeMusic,
+            "apple-music" => Self::AppleMusic,
+            "soundcloud" => Self::SoundCloud,
+            "vinyl" => Self::Vinyl,
+            "custom" => Self::Custom,
+            _ => Self::Default,
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Default => "common-sonora",
+            Self::Spotify => "settings-app-icon-spotify",
+            Self::YouTubeMusic => "settings-app-icon-youtube",
+            Self::AppleMusic => "settings-app-icon-apple",
+            Self::SoundCloud => "settings-app-icon-soundcloud",
+            Self::Vinyl => "settings-app-icon-vinyl",
+            Self::Custom => "settings-app-icon-custom",
+        }
+    }
+}
+
 /// The `[general]` table: language, the first screen and how Sonora sits on the desktop.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -437,6 +564,12 @@ struct General {
     launch_at_login: bool,
     close_to_tray: bool,
     tray_icon: bool,
+    /// Optional custom app name shown in the window title, taskbar tooltip and tray.
+    app_name: String,
+    /// Runtime icon preset (`default`, `spotify`, `youtube-music`, `apple-music`, `soundcloud`, `vinyl`, `custom`).
+    app_icon: String,
+    /// Optional custom image file path used when `app_icon` is `custom`.
+    app_icon_path: Option<PathBuf>,
 }
 
 /// The `[updates]` table: how new releases are found and installed.
@@ -532,6 +665,145 @@ struct Motion {
     frame_cap: u32,
 }
 
+/// Horizontal placement of the compact taskbar mini-player strip.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TaskbarStripPosition {
+    Left,
+    Center,
+    #[default]
+    Right,
+}
+
+impl TaskbarStripPosition {
+    pub const ALL: &'static [Self] = &[Self::Left, Self::Center, Self::Right];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Center => "center",
+            Self::Right => "right",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Self {
+        match id {
+            "left" => Self::Left,
+            "center" => Self::Center,
+            _ => Self::Right,
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Left => "settings-taskbar-strip-left",
+            Self::Center => "settings-taskbar-strip-center",
+            Self::Right => "settings-taskbar-strip-right",
+        }
+    }
+}
+
+/// Visual style of the taskbar mini-player audio visualizer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TaskbarVisualizerStyle {
+    #[default]
+    Waveform,
+    Bars,
+    Dots,
+    Line,
+}
+
+impl TaskbarVisualizerStyle {
+    pub const ALL: &'static [Self] = &[Self::Waveform, Self::Bars, Self::Dots, Self::Line];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Waveform => "waveform",
+            Self::Bars => "bars",
+            Self::Dots => "dots",
+            Self::Line => "line",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Self {
+        match id {
+            "bars" => Self::Bars,
+            "dots" => Self::Dots,
+            "line" => Self::Line,
+            _ => Self::Waveform,
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Waveform => "settings-taskbar-vis-style-waveform",
+            Self::Bars => "settings-taskbar-vis-style-bars",
+            Self::Dots => "settings-taskbar-vis-style-dots",
+            Self::Line => "settings-taskbar-vis-style-line",
+        }
+    }
+}
+
+/// Color preset for the taskbar mini-player audio visualizer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TaskbarVisualizerColor {
+    #[default]
+    White,
+    Accent,
+    Gradient,
+    Cyan,
+    Coral,
+    Mint,
+    Custom,
+}
+
+impl TaskbarVisualizerColor {
+    pub const ALL: &'static [Self] = &[
+        Self::White,
+        Self::Accent,
+        Self::Gradient,
+        Self::Cyan,
+        Self::Coral,
+        Self::Mint,
+        Self::Custom,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::White => "white",
+            Self::Accent => "accent",
+            Self::Gradient => "gradient",
+            Self::Cyan => "cyan",
+            Self::Coral => "coral",
+            Self::Mint => "mint",
+            Self::Custom => "custom",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Self {
+        match id {
+            "accent" => Self::Accent,
+            "gradient" => Self::Gradient,
+            "cyan" => Self::Cyan,
+            "coral" => Self::Coral,
+            "mint" => Self::Mint,
+            "custom" => Self::Custom,
+            _ => Self::White,
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::White => "settings-taskbar-vis-color-white",
+            Self::Accent => "settings-taskbar-vis-color-accent",
+            Self::Gradient => "settings-taskbar-vis-color-gradient",
+            Self::Cyan => "settings-taskbar-vis-color-cyan",
+            Self::Coral => "settings-taskbar-vis-color-coral",
+            Self::Mint => "settings-taskbar-vis-color-mint",
+            Self::Custom => "settings-taskbar-vis-color-custom",
+        }
+    }
+}
+
 /// The `[player_bar]` table: the player bar.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -546,6 +818,24 @@ struct PlayerBar {
     /// Whether the player bar's right clock counts down what is left of the track instead of
     /// showing its length.
     time_left: bool,
+    /// Whether the compact mini-player strip is shown on the Windows taskbar.
+    taskbar_strip: bool,
+    /// Horizontal placement of the taskbar mini-player strip (`left`, `center`, `right`).
+    taskbar_strip_position: String,
+    /// Horizontal pixel nudge for fine-tuning the taskbar strip placement (`-120..=120`).
+    taskbar_strip_offset: i32,
+    /// Whether the taskbar strip shows the live synced lyric line instead of track title.
+    taskbar_strip_lyrics: bool,
+    /// Whether hovering the taskbar strip pops up the interactive track card.
+    taskbar_strip_card: bool,
+    /// Whether the taskbar strip shows the live audio spectrum visualizer bars.
+    taskbar_strip_visualizer: bool,
+    /// Visualizer rendering style (`waveform`, `bars`, `dots`, `line`).
+    taskbar_strip_visualizer_style: String,
+    /// Visualizer color preset (`white`, `accent`, `gradient`, `cyan`, `coral`, `mint`, `custom`).
+    taskbar_strip_visualizer_color: String,
+    /// Custom hex color (`#RRGGBB`) used when `taskbar_strip_visualizer_color` is `custom`.
+    taskbar_strip_visualizer_custom_color: String,
 }
 
 /// The `[visualizer]` table: the visualizer.
@@ -605,15 +895,15 @@ struct Equalizer {
     profile: String,
     /// The bass and treble shelves laid over whichever sound plays, in decibels, read leniently
     /// like the profiles.
-    #[serde(deserialize_with = "archive::equalizer::read_tone")]
+    #[serde(deserialize_with = "equalizer::read_tone")]
     bass: f64,
-    #[serde(deserialize_with = "archive::equalizer::read_tone")]
+    #[serde(deserialize_with = "equalizer::read_tone")]
     treble: f64,
     /// Which sound plays once the sound moves to a device, one rule per device, read leniently
     /// like the profiles.
     #[serde(
-        deserialize_with = "archive::equalizer::read_rules",
-        serialize_with = "archive::equalizer::write_rules"
+        deserialize_with = "equalizer::read_rules",
+        serialize_with = "equalizer::write_rules"
     )]
     rules: Vec<DeviceRule>,
 }
@@ -630,6 +920,12 @@ struct Library {
     keep_tracks: bool,
     /// How many gigabytes the cache of played tracks may take. Downloads do not count.
     cache_gb: u32,
+    /// Optional custom folder for plain audio files saved with yt-dlp.
+    download_folder: Option<PathBuf>,
+    /// Audio format id for plain audio files saved with yt-dlp.
+    download_format: String,
+    /// Filename/folder layout id for plain audio files saved with yt-dlp.
+    download_layout: String,
 }
 
 /// The `[subsonic]` table: what Subsonic servers are asked to send.
@@ -676,6 +972,8 @@ struct Spotify {
     connect: bool,
     connect_name: ConnectName,
     connect_custom_name: String,
+    /// Fallback audio source used when Spotify refuses playback on a free account.
+    audio_fallback: String,
 }
 
 /// The `[sessions]` table: sonora Sessions.
@@ -905,6 +1203,9 @@ impl Default for General {
             launch_at_login: false,
             close_to_tray: true,
             tray_icon: true,
+            app_name: String::new(),
+            app_icon: AppIconPreset::default().id().to_owned(),
+            app_icon_path: None,
         }
     }
 }
@@ -985,6 +1286,15 @@ impl Default for PlayerBar {
             island_page: true,
             transparent: true,
             time_left: false,
+            taskbar_strip: false,
+            taskbar_strip_position: TaskbarStripPosition::default().id().to_owned(),
+            taskbar_strip_offset: 0,
+            taskbar_strip_lyrics: true,
+            taskbar_strip_card: true,
+            taskbar_strip_visualizer: true,
+            taskbar_strip_visualizer_style: TaskbarVisualizerStyle::default().id().to_owned(),
+            taskbar_strip_visualizer_color: TaskbarVisualizerColor::default().id().to_owned(),
+            taskbar_strip_visualizer_custom_color: "#38bdf8".to_owned(),
         }
     }
 }
@@ -1019,6 +1329,9 @@ impl Default for Library {
             offline: false,
             keep_tracks: true,
             cache_gb: crate::vault::CACHE_GB,
+            download_folder: None,
+            download_format: music::features::DownloadFormat::default().id().to_owned(),
+            download_layout: music::features::DownloadLayout::default().id().to_owned(),
         }
     }
 }
@@ -1057,6 +1370,7 @@ impl Default for Spotify {
             connect: true,
             connect_name: ConnectName::Both,
             connect_custom_name: String::new(),
+            audio_fallback: music::features::AudioFallback::default().id().to_owned(),
         }
     }
 }
@@ -1105,7 +1419,7 @@ impl Values {
     /// The values as they are used, with whatever a hand edit or an older Sonora left settled
     /// against the stored equalizer `profiles`.
     fn settled(mut self, profiles: &[Profile]) -> Self {
-        settle_rules(&mut self.equalizer.rules, profiles);
+        self.settle_equalizer(profiles);
         self
     }
 }
@@ -1131,10 +1445,7 @@ struct StateValues {
     sidebar_right_open: bool,
     sidebar_right_tab: SideTab,
     fullscreen_tab: Option<SideTab>,
-    /// How the queue shuffles, kept as two switches since an older build reads the first one as
-    /// a plain on or off.
     shuffle: bool,
-    smart_shuffle: bool,
     repeat: Repeat,
     radio: bool,
     /// The provider the last session signed in to, or `None` while nothing was ever chosen or
@@ -1183,7 +1494,6 @@ impl Default for StateValues {
             sidebar_right_tab: SideTab::Queue,
             fullscreen_tab: Some(SideTab::Lyrics),
             shuffle: false,
-            smart_shuffle: false,
             repeat: Repeat::Off,
             radio: true,
             provider: None,
@@ -1413,7 +1723,7 @@ impl AppSettings {
             }
         };
         let profiles_path = profiles_path(&path);
-        let (named, profile_files) = load_profiles(&profiles_path);
+        let (named, profile_files) = equalizer::load_profiles(&profiles_path);
         let read = bytes.map(|bytes| {
             let text = String::from_utf8_lossy(&bytes);
             warn_unknown(&path, &text);
@@ -1454,7 +1764,7 @@ impl AppSettings {
                         .parent()
                         .map_or(Ok(()), fs::create_dir_all)
                         .context("cannot create the settings folder")
-                        .and_then(|()| replace(&path, file::HEADER.as_bytes()));
+                        .and_then(|()| write_settings(&path, file::HEADER.as_bytes()));
                     let disk = match created {
                         Ok(()) => Some(file::HEADER.as_bytes().to_vec()),
                         Err(error) => {
@@ -1555,6 +1865,18 @@ impl AppSettings {
         self.values.library.cache_gb.clamp(low, high)
     }
 
+    pub fn download_folder(&self) -> Option<PathBuf> {
+        self.values.library.download_folder.clone()
+    }
+
+    pub fn download_format(&self) -> music::features::DownloadFormat {
+        music::features::DownloadFormat::from_id(&self.values.library.download_format)
+    }
+
+    pub fn download_layout(&self) -> music::features::DownloadLayout {
+        music::features::DownloadLayout::from_id(&self.values.library.download_layout)
+    }
+
     pub fn offline_mode(&self) -> bool {
         self.values.library.offline
     }
@@ -1572,6 +1894,10 @@ impl AppSettings {
     /// The name Sonora goes by in that list when it is `ConnectName::Custom`.
     pub fn spotify_connect_custom_name(&self) -> &str {
         &self.values.spotify.connect_custom_name
+    }
+
+    pub fn spotify_fallback(&self) -> music::features::AudioFallback {
+        music::features::AudioFallback::from_id(&self.values.spotify.audio_fallback)
     }
 
     /// Whether the player bar holds the Sessions button.
@@ -1808,6 +2134,25 @@ impl AppSettings {
         self.values.general.tray_icon
     }
 
+    /// Raw custom app name configured by the user (empty means default `"Sonora"`).
+    pub fn custom_app_name(&self) -> &str {
+        self.values.general.app_name.trim()
+    }
+
+    /// Display app name used across window titles, tray and taskbar card.
+    pub fn effective_app_name(&self) -> &str {
+        let custom = self.custom_app_name();
+        if custom.is_empty() { "Sonora" } else { custom }
+    }
+
+    pub fn app_icon(&self) -> AppIconPreset {
+        AppIconPreset::from_id(&self.values.general.app_icon)
+    }
+
+    pub fn app_icon_path(&self) -> Option<PathBuf> {
+        self.values.general.app_icon_path.clone()
+    }
+
     pub fn launch_at_login(&self) -> bool {
         self.values.general.launch_at_login
     }
@@ -1894,11 +2239,8 @@ impl AppSettings {
             .filter(|tab| *tab != SideTab::Lyrics || self.lyrics_enabled())
     }
 
-    pub fn shuffle(&self) -> Shuffle {
-        match self.state.shuffle && self.state.smart_shuffle {
-            true => Shuffle::Smart,
-            false => self.state.shuffle.into(),
-        }
+    pub fn shuffle(&self) -> bool {
+        self.state.shuffle
     }
 
     pub fn repeat(&self) -> Repeat {
@@ -2021,6 +2363,42 @@ impl AppSettings {
     /// Whether the player bar shows the time left in the track where it would show its length.
     pub fn player_bar_time_left(&self) -> bool {
         self.values.player_bar.time_left
+    }
+
+    pub fn taskbar_strip(&self) -> bool {
+        self.values.player_bar.taskbar_strip
+    }
+
+    pub fn taskbar_strip_position(&self) -> TaskbarStripPosition {
+        TaskbarStripPosition::from_id(&self.values.player_bar.taskbar_strip_position)
+    }
+
+    pub fn taskbar_strip_offset(&self) -> i32 {
+        self.values.player_bar.taskbar_strip_offset.clamp(-120, 120)
+    }
+
+    pub fn taskbar_strip_lyrics(&self) -> bool {
+        self.values.player_bar.taskbar_strip_lyrics
+    }
+
+    pub fn taskbar_strip_card(&self) -> bool {
+        self.values.player_bar.taskbar_strip_card
+    }
+
+    pub fn taskbar_strip_visualizer(&self) -> bool {
+        self.values.player_bar.taskbar_strip_visualizer
+    }
+
+    pub fn taskbar_strip_visualizer_style(&self) -> TaskbarVisualizerStyle {
+        TaskbarVisualizerStyle::from_id(&self.values.player_bar.taskbar_strip_visualizer_style)
+    }
+
+    pub fn taskbar_strip_visualizer_color(&self) -> TaskbarVisualizerColor {
+        TaskbarVisualizerColor::from_id(&self.values.player_bar.taskbar_strip_visualizer_color)
+    }
+
+    pub fn taskbar_strip_visualizer_custom_color(&self) -> &str {
+        &self.values.player_bar.taskbar_strip_visualizer_custom_color
     }
 
     /// Whether fullscreen paints the ambient background sampled from the cover.
@@ -2345,6 +2723,29 @@ impl AppSettings {
         self.schedule_save(cx);
     }
 
+    pub fn set_download_folder(&mut self, folder: Option<PathBuf>, cx: &mut Context<Self>) {
+        self.values.library.download_folder = folder;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_download_format(
+        &mut self,
+        format: music::features::DownloadFormat,
+        cx: &mut Context<Self>,
+    ) {
+        self.values.library.download_format = format.id().to_owned();
+        self.schedule_save(cx);
+    }
+
+    pub fn set_download_layout(
+        &mut self,
+        layout: music::features::DownloadLayout,
+        cx: &mut Context<Self>,
+    ) {
+        self.values.library.download_layout = layout.id().to_owned();
+        self.schedule_save(cx);
+    }
+
     pub fn set_spotify_connect(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.values.spotify.connect = enabled;
         self.schedule_save(cx);
@@ -2360,6 +2761,15 @@ impl AppSettings {
             return;
         }
         self.values.spotify.connect_custom_name = name;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_spotify_fallback(
+        &mut self,
+        fallback: music::features::AudioFallback,
+        cx: &mut Context<Self>,
+    ) {
+        self.values.spotify.audio_fallback = fallback.id().to_owned();
         self.schedule_save(cx);
     }
 
@@ -2619,6 +3029,21 @@ impl AppSettings {
         self.schedule_save(cx);
     }
 
+    pub fn set_custom_app_name(&mut self, name: String, cx: &mut Context<Self>) {
+        self.values.general.app_name = name.trim().to_owned();
+        self.schedule_save(cx);
+    }
+
+    pub fn set_app_icon(&mut self, preset: AppIconPreset, cx: &mut Context<Self>) {
+        self.values.general.app_icon = preset.id().to_owned();
+        self.schedule_save(cx);
+    }
+
+    pub fn set_app_icon_path(&mut self, path: Option<PathBuf>, cx: &mut Context<Self>) {
+        self.values.general.app_icon_path = path;
+        self.schedule_save(cx);
+    }
+
     pub fn set_launch_at_login(&mut self, launch_at_login: bool, cx: &mut Context<Self>) {
         self.values.general.launch_at_login = launch_at_login;
         self.schedule_save(cx);
@@ -2846,9 +3271,8 @@ impl AppSettings {
         self.schedule_state_save(cx);
     }
 
-    pub fn set_shuffle(&mut self, shuffle: Shuffle, cx: &mut Context<Self>) {
-        self.state.shuffle = shuffle.shuffles();
-        self.state.smart_shuffle = shuffle == Shuffle::Smart;
+    pub fn set_shuffle(&mut self, shuffle: bool, cx: &mut Context<Self>) {
+        self.state.shuffle = shuffle;
         self.schedule_state_save(cx);
     }
 
@@ -3098,6 +3522,67 @@ impl AppSettings {
 
     pub fn set_player_bar_time_left(&mut self, time_left: bool, cx: &mut Context<Self>) {
         self.values.player_bar.time_left = time_left;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_taskbar_strip(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.values.player_bar.taskbar_strip = enabled;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_taskbar_strip_position(
+        &mut self,
+        position: TaskbarStripPosition,
+        cx: &mut Context<Self>,
+    ) {
+        self.values.player_bar.taskbar_strip_position = position.id().to_owned();
+        self.schedule_save(cx);
+    }
+
+    pub fn set_taskbar_strip_offset(&mut self, offset: i32, cx: &mut Context<Self>) {
+        self.values.player_bar.taskbar_strip_offset = offset.clamp(-120, 120);
+        self.schedule_save(cx);
+    }
+
+    pub fn set_taskbar_strip_lyrics(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.values.player_bar.taskbar_strip_lyrics = enabled;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_taskbar_strip_card(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.values.player_bar.taskbar_strip_card = enabled;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_taskbar_strip_visualizer(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.values.player_bar.taskbar_strip_visualizer = enabled;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_taskbar_strip_visualizer_style(
+        &mut self,
+        style: TaskbarVisualizerStyle,
+        cx: &mut Context<Self>,
+    ) {
+        self.values.player_bar.taskbar_strip_visualizer_style = style.id().to_owned();
+        self.schedule_save(cx);
+    }
+
+    pub fn set_taskbar_strip_visualizer_color(
+        &mut self,
+        color: TaskbarVisualizerColor,
+        cx: &mut Context<Self>,
+    ) {
+        self.values.player_bar.taskbar_strip_visualizer_color = color.id().to_owned();
+        self.schedule_save(cx);
+    }
+
+    pub fn set_taskbar_strip_visualizer_custom_color(
+        &mut self,
+        hex: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.values.player_bar.taskbar_strip_visualizer_custom_color = hex;
         self.schedule_save(cx);
     }
 
@@ -3878,10 +4363,61 @@ fn save_settings(path: &Path, bytes: &[u8], previous: Option<&[u8]>) -> Result<(
     if let Some(previous) =
         previous.filter(|previous| file::read(&String::from_utf8_lossy(previous)).is_ok())
     {
-        replace(&path.with_file_name("settings.backup.toml"), previous)
+        write_settings(&path.with_file_name("settings.backup.toml"), previous)
             .context("cannot back up settings")?;
     }
-    replace(path, bytes)
+    write_settings(path, bytes)
+}
+
+/// Replaces settings with a synced file beside the destination, so an interrupted save leaves
+/// the previous contents intact. Symlinks keep pointing to their target. On unix only the owner
+/// may read it, since an older Sonora kept scrobbling keys in it.
+fn write_settings(path: &Path, bytes: &[u8]) -> Result<()> {
+    let path = match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            fs::canonicalize(path).context("cannot resolve settings symlink")?
+        }
+        Ok(_) => path.to_owned(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => path.to_owned(),
+        Err(error) => return Err(error).context("cannot inspect settings file"),
+    };
+    let parent = path.parent().context("cannot find settings directory")?;
+    match fs::metadata(&path) {
+        Ok(metadata) => anyhow::ensure!(
+            !metadata.permissions().readonly(),
+            "cannot write read-only settings file"
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).context("cannot read settings permissions"),
+    }
+    let mut temporary = tempfile::Builder::new()
+        .prefix(".settings-")
+        .tempfile_in(parent)
+        .context("cannot create temporary settings file")?;
+    temporary
+        .write_all(bytes)
+        .context("cannot write temporary settings file")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        temporary
+            .as_file()
+            .set_permissions(fs::Permissions::from_mode(0o600))
+            .context("cannot restrict settings permissions")?;
+    }
+    temporary
+        .as_file()
+        .sync_all()
+        .context("cannot sync temporary settings file")?;
+    temporary
+        .persist(&path)
+        .map_err(|error| error.error)
+        .context("cannot replace settings file")?;
+    #[cfg(unix)]
+    if let Err(error) = fs::File::open(parent).and_then(|folder| folder.sync_all()) {
+        log::debug!("settings: cannot sync {}: {error}", parent.display());
+    }
+    Ok(())
 }
 
 /// Writes the staged runtime state and position in one transaction. The runtime state carries
@@ -3936,7 +4472,7 @@ fn warn_unknown(path: &Path, text: &str) {
 
 /// The folder of named equalizer profiles beside the settings file.
 fn profiles_path(settings: &Path) -> PathBuf {
-    settings.with_file_name(PROFILES_DIRECTORY)
+    settings.with_file_name(equalizer::PROFILES_DIRECTORY)
 }
 
 /// The name of the equalizer profile that plays, or empty for anything that is not a name, such
@@ -4072,10 +4608,66 @@ fn read_keybinds<'de, D: serde::Deserializer<'de>>(
         .collect())
 }
 
+/// The saved source order with every source it does not know put in, each right after the nearest
+/// source before it in the default order, or last when the list has none of those. A source added
+/// since a list was saved then ranks where a fresh install has it.
+fn lyrics_priority(saved: &[String]) -> Vec<String> {
+    let mut order: Vec<String> = Vec::new();
+    for name in saved.iter().map(String::as_str) {
+        if LYRICS_SOURCES.contains(&name) && !order.iter().any(|held| held == name) {
+            order.push(name.to_owned());
+        }
+    }
+    for (index, name) in LYRICS_SOURCES.iter().enumerate() {
+        if order.iter().any(|held| held == name) {
+            continue;
+        }
+        let after = LYRICS_SOURCES[..index]
+            .iter()
+            .rev()
+            .find_map(|before| order.iter().position(|held| held == before));
+        order.insert(after.map_or(order.len(), |at| at + 1), (*name).to_owned());
+    }
+    order
+}
+
+/// The positions in `order` that hold an enabled source.
+fn enabled_slots(order: &[String], enabled: &[String]) -> Vec<usize> {
+    (0..order.len())
+        .filter(|index| enabled.contains(&order[*index]))
+        .collect()
+}
+
+/// Moves `provider` into a gap between the enabled sources and writes them back into the slots
+/// they held, so disabled sources stay where they were. Returns whether anything moved.
+fn place_lyrics_provider(
+    order: &mut [String],
+    enabled: &[String],
+    provider: &str,
+    gap: usize,
+) -> bool {
+    let slots = enabled_slots(order, enabled);
+    let mut visible: Vec<String> = slots.iter().map(|index| order[*index].clone()).collect();
+    let Some(from) = visible.iter().position(|name| name == provider) else {
+        return false;
+    };
+    let to = match gap > from {
+        true => gap - 1,
+        false => gap,
+    };
+    if to == from || to >= visible.len() {
+        return false;
+    }
+    let moved = visible.remove(from);
+    visible.insert(to, moved);
+    for (index, name) in slots.into_iter().zip(visible) {
+        order[index] = name;
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
-    use lyrics::LOCAL;
-
     use super::*;
     use crate::queue::Stub;
     use ui::PinKind;
@@ -4167,6 +4759,61 @@ mod tests {
             serde_json::from_str(&serde_json::to_string(&values).unwrap()).unwrap();
         assert_eq!(loaded.lyrics.priority, values.lyrics.priority);
         assert_eq!(loaded.lyrics.sources, values.lyrics.sources);
+    }
+
+    #[test]
+    fn lyrics_priority_ignores_unknown_and_duplicate_sources_and_appends_missing_ones() {
+        let order = lyrics_priority(&["LrcLib".into(), "unknown".into(), "LrcLib".into()]);
+        assert_eq!(order[0], "LrcLib");
+        assert_eq!(order.len(), LYRICS_SOURCES.len());
+        assert!(!order.iter().any(|name| name == "unknown"));
+        assert_eq!(order.iter().filter(|name| *name == "LrcLib").count(), 1);
+    }
+
+    #[test]
+    fn dropping_lyrics_sources_lands_in_the_gap_and_preserves_disabled_slots() {
+        let mut order = vec![
+            "Spotify".into(),
+            "YouTube Music".into(),
+            "LrcLib".into(),
+            "Apple Music".into(),
+        ];
+        let enabled = vec!["Spotify".into(), "LrcLib".into(), "Apple Music".into()];
+        assert!(place_lyrics_provider(
+            &mut order,
+            &enabled,
+            "Apple Music",
+            0
+        ));
+        assert_eq!(
+            order,
+            vec!["Apple Music", "YouTube Music", "Spotify", "LrcLib"]
+        );
+        assert!(place_lyrics_provider(
+            &mut order,
+            &enabled,
+            "Apple Music",
+            3
+        ));
+        assert_eq!(
+            order,
+            vec!["Spotify", "YouTube Music", "LrcLib", "Apple Music"]
+        );
+        assert!(place_lyrics_provider(&mut order, &enabled, "Spotify", 2));
+        assert_eq!(
+            order,
+            vec!["LrcLib", "YouTube Music", "Spotify", "Apple Music"]
+        );
+        assert!(!place_lyrics_provider(&mut order, &enabled, "Spotify", 1));
+        assert!(!place_lyrics_provider(&mut order, &enabled, "Spotify", 2));
+        assert!(!place_lyrics_provider(&mut order, &enabled, "Spotify", 9));
+        assert!(!place_lyrics_provider(
+            &mut order,
+            &enabled,
+            "YouTube Music",
+            0
+        ));
+        assert!(!place_lyrics_provider(&mut order, &[], "Spotify", 0));
     }
 
     fn resume(provider: &str, playing: &str, position: f32) -> Resume {

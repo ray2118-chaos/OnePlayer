@@ -7,15 +7,15 @@ use gpui::{
 
 use i18n::t;
 use music::features::PlaylistArrival;
-use music::{Album, AlbumDetail, Arrival, ItemId, Playlist, ReleaseType, Track};
+use music::{Album, AlbumDetail, Arrival, ItemId, Playlist, ReleaseType, ScanDepth, Track};
 use router::navigate;
 use state::{
     AppSettings, Collection, Detail, DownloadsChanged, LibraryEvent, Origin, Outcome, Playback,
     Progress, Reorder, Shelf, Sonora, Toasts,
 };
 use ui::{
-    ActiveTheme as _, ArrowRing, Button, InlineLink, InlineLinks, Label, Menu, Picker, Popovers,
-    Popup, SortAxis,
+    ActiveTheme as _, ArrowRing, Button, InlineLink, InlineLinks, Label, Menu, MenuItem, Picker,
+    Popovers, Popup, SortAxis,
 };
 use ui::{
     ColumnSpec, FilterChange, Listing as _, MIN_CONTENT, Pending, Pin, PinKind, Scrollbar,
@@ -572,6 +572,24 @@ impl DetailView {
         };
         let library = self.library_button(cx).filter(|_| fits());
         let download = self.download_button(cx).filter(|_| fits());
+        let refresh = {
+            let detail = self.detail.clone();
+            let is_local = self.detail.read(cx).id().is_some_and(ItemId::is_local);
+            Button::new("detail-refresh")
+                .icon("icons/refresh-cw.svg")
+                .tooltip("app-refresh")
+                .outline()
+                .on_click(move |_, _, cx| {
+                    if is_local {
+                        let session = Sonora::global(cx).session.clone();
+                        session.update(cx, |session, cx| {
+                            session.rescan_local(ScanDepth::Refresh, cx);
+                        });
+                    } else {
+                        detail.update(cx, |detail, cx| detail.reload(cx));
+                    }
+                })
+        };
         let overflow = menu.map(|menu| {
             Picker::icon("detail-overflow", &self.popovers, "icons/ellipsis.svg")
                 .tooltip("common-more")
@@ -619,6 +637,7 @@ impl DetailView {
             .actions(shuffle)
             .actions(library)
             .actions(download)
+            .actions([refresh])
             .actions(overflow)
             .drag_start(move |event, window, cx| {
                 window.prevent_default();
@@ -865,7 +884,33 @@ impl DetailView {
             }
         };
         let menus = self.table.read(cx).delegate().source().menu();
-        Some(item.menu(menus, self.playback.clone(), false, cx))
+        let mut menu = item.menu(menus, self.playback.clone(), false, cx);
+        let sonora = Sonora::global(cx);
+        if sonora.file_downloads.read(cx).available(cx) {
+            let batch: Vec<Track> = detail
+                .tracks()
+                .iter()
+                .filter(|track| track.provider_id().is_some())
+                .cloned()
+                .collect();
+            if !batch.is_empty() {
+                let count = batch.len();
+                let file_downloads = sonora.file_downloads.clone();
+                menu = menu
+                    .item(MenuItem::separator("download-files-sep"))
+                    .item(
+                        MenuItem::new(
+                            "save-collection-audio-files",
+                            t!("menu-save-audio-files", count = count),
+                        )
+                        .icon("icons/download.svg")
+                        .on_click(move |_, _, cx| {
+                            file_downloads.update(cx, |files, cx| files.queue_tracks(&batch, cx));
+                        }),
+                    );
+            }
+        }
+        Some(menu)
     }
 }
 

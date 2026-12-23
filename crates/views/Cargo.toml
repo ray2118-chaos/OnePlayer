@@ -9,7 +9,6 @@ gpui.workspace = true
 i18n.workspace = true
 icons.workspace = true
 jiff.workspace = true
-logic.workspace = true
 lyrics.workspace = true
 music.workspace = true
 input.workspace = true

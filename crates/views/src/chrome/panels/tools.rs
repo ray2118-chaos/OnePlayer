@@ -29,8 +29,24 @@ pub(crate) trait Tool {
     /// The Fluent key naming the item.
     fn label(&self) -> &'static str;
 
+    /// Dynamic Fluent key for tooltip/label based on current app state.
+    fn label_for(&self, _cx: &App) -> &'static str {
+        self.label()
+    }
+
+    /// Optional progress indicator for the button: `Some(Some(0..=1))` for determinate progress,
+    /// `Some(None)` for indeterminate spinner, or `None` for the normal icon.
+    fn progress(&self, _cx: &App) -> Option<Option<f32>> {
+        None
+    }
+
     /// The icon standing for the item.
     fn icon(&self) -> &'static str;
+
+    /// Dynamic icon based on current app state.
+    fn icon_for(&self, _cx: &App) -> &'static str {
+        self.icon()
+    }
 
     /// The page the item opens, if it opens one.
     fn route(&self) -> Option<Destination> {
@@ -109,6 +125,7 @@ pub(crate) fn tool(item: Item) -> &'static dyn Tool {
         Item::MiniPlayer => &MiniPlayer,
         Item::Lyrics => &Side(SideTab::Lyrics),
         Item::Queue => &Side(SideTab::Queue),
+        Item::Download => &Download,
         Item::Members => &Side(SideTab::Members),
         Item::Comments => &Side(SideTab::Comments),
         Item::Sessions => &Sessions,
@@ -450,6 +467,138 @@ impl Tool for Side {
     }
 }
 
+/// Saves the song playing as a plain audio file with the on-demand managed yt-dlp, into the
+/// configured download folder, so any media player plays it. Shows per-track state: a progress
+/// ring while downloading (click to cancel), or opens the file if it was already saved.
+struct Download;
+
+impl Tool for Download {
+    fn label(&self) -> &'static str {
+        "download-title"
+    }
+
+    fn label_for(&self, cx: &App) -> &'static str {
+        let sonora = Sonora::global(cx);
+        let Some(track) = sonora.playback.read(cx).track() else {
+            return "download-title";
+        };
+        let files = sonora.file_downloads.read(cx);
+        if let Some(id) = track.provider_id()
+            && (files.running(id) || files.queued(id))
+        {
+            return "download-cancel";
+        }
+        if files.existing_path(track, cx).is_some() {
+            return "download-open";
+        }
+        "download-title"
+    }
+
+    fn icon(&self) -> &'static str {
+        "icons/download.svg"
+    }
+
+    fn icon_for(&self, cx: &App) -> &'static str {
+        let sonora = Sonora::global(cx);
+        let Some(track) = sonora.playback.read(cx).track() else {
+            return "icons/download.svg";
+        };
+        let files = sonora.file_downloads.read(cx);
+        if let Some(id) = track.provider_id()
+            && (files.running(id) || files.queued(id))
+        {
+            return "icons/download.svg";
+        }
+        if files.existing_path(track, cx).is_some() {
+            return "icons/folder.svg";
+        }
+        "icons/download.svg"
+    }
+
+    fn progress(&self, cx: &App) -> Option<Option<f32>> {
+        let sonora = Sonora::global(cx);
+        let track = sonora.playback.read(cx).track()?;
+        let id = track.provider_id()?;
+        let files = sonora.file_downloads.read(cx);
+        if files.running(id) {
+            Some(files.fraction(id))
+        } else if files.queued(id) {
+            Some(None)
+        } else {
+            None
+        }
+    }
+
+    /// Shows while the provider supports yt-dlp file downloads and the playing song is one of
+    /// theirs. A local song has no provider to save from.
+    fn present(&self, _window: &Window, cx: &App) -> bool {
+        let sonora = Sonora::global(cx);
+        sonora.file_downloads.read(cx).available(cx)
+            && sonora
+                .playback
+                .read(cx)
+                .track()
+                .is_some_and(|track| track.provider_id().is_some())
+    }
+
+    /// Lit strictly for the currently playing track: active while downloading/queued or when
+    /// already saved to disk.
+    fn on(&self, cx: &App) -> Option<bool> {
+        let sonora = Sonora::global(cx);
+        let track = sonora.playback.read(cx).track()?;
+        let id = track.provider_id()?;
+        let files = sonora.file_downloads.read(cx);
+        Some(files.running(id) || files.queued(id) || files.existing_path(track, cx).is_some())
+    }
+
+    fn selects(&self) -> bool {
+        false
+    }
+
+    fn press(&self, _window: &mut Window, cx: &mut App) {
+        let sonora = Sonora::global(cx);
+        let Some(track) = sonora.playback.read(cx).track().cloned() else {
+            return;
+        };
+        let file_downloads = sonora.file_downloads.clone();
+        let active = track
+            .provider_id()
+            .is_some_and(|id| {
+                let files = file_downloads.read(cx);
+                files.running(id) || files.queued(id)
+            });
+        if !active
+            && let Some(existing) = file_downloads.read(cx).existing_path(&track, cx)
+        {
+            reveal_in_folder(&existing);
+            return;
+        }
+        file_downloads.update(cx, |files, cx| files.toggle(&track, cx));
+    }
+}
+
+/// Opens the file manager showing `path` (or its parent folder on platforms without selection).
+fn reveal_in_folder(path: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        let mut command = std::process::Command::new("explorer.exe");
+        command.arg("/select,").arg(path);
+        if let Err(error) = command.spawn() {
+            log::warn!("downloads: cannot reveal {}: {error:#}", path.display());
+            if let Some(parent) = path.parent() {
+                let _ = open::that_detached(parent);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let target = path.parent().unwrap_or(path);
+        if let Err(error) = open::that_detached(target) {
+            log::warn!("downloads: cannot open {}: {error:#}", target.display());
+        }
+    }
+}
+
 /// The Sessions picker, which the player bar draws itself. It shows once there is something to
 /// connect to, and is lit while a session, a Jam or playback elsewhere is on.
 struct Sessions;
@@ -478,7 +627,7 @@ impl Tool for Sessions {
         let connect = devices.available();
         Some(
             sonora.listening.read(cx).room().is_some()
-                || (connect && (devices.jam().is_some() || devices.away().is_some())),
+                || (connect && (devices.jam().is_some() || devices.elsewhere().is_some())),
         )
     }
 

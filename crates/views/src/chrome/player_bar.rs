@@ -13,8 +13,8 @@ use gpui::{Div, Window, div, px, rems};
 use i18n::t;
 use input::ToggleFullscreen;
 use state::{
-    AppSettings, Item, Playback, PlayerBarIsland, PlayerBarLayout, Queue, QueuePosition, Slot,
-    Sonora, Variant,
+    AppSettings, FileDownloadsChanged, Item, Playback, PlayerBarIsland, PlayerBarLayout, Queue,
+    QueuePosition, Slot, Sonora, Variant,
 };
 use ui::{
     Artwork, Button, Flight, Glass as _, Pinnable, Popup, Room, Scrollbar, ScrubberState, Sprung,
@@ -182,16 +182,23 @@ impl PlayerBar {
         cx.observe(&router::trail(cx), |_, _, cx| cx.notify())
             .detach();
         let sonora = Sonora::global(cx);
-        let (stations, session, listening, comments) = (
+        let (stations, session, listening, comments, file_downloads) = (
             sonora.radio_stations.clone(),
             sonora.session.clone(),
             sonora.listening.clone(),
             sonora.comments.clone(),
+            sonora.file_downloads.clone(),
         );
         cx.observe(&stations, |_, _, cx| cx.notify()).detach();
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
         cx.observe(&listening, |_, _, cx| cx.notify()).detach();
         cx.observe(&comments, |_, _, cx| cx.notify()).detach();
+        // The download button lights while a file download is under way, and settles once
+        // none is.
+        cx.subscribe(&file_downloads, |_, _, _: &FileDownloadsChanged, cx| {
+            cx.notify()
+        })
+        .detach();
 
         let me = cx.entity_id();
         let playlist_scrollbar = cx.new(|_| Scrollbar::inset().watching(me));

@@ -11,35 +11,47 @@ use state::Sonora;
 
 /// The name the window carries when nothing plays. It matches the title the window opens with,
 /// which is untranslated too.
+#[cfg(test)]
 const APP_NAME: &str = "Sonora";
 
 /// Holds the playback watch for the open window. Installing again for another window drops the
 /// old watch, so only the window on screen gets retitled.
 struct Installed {
     _watch: Subscription,
+    _settings_watch: Subscription,
 }
 
 impl Global for Installed {}
 
-/// Keeps the title of `window` in step with the track playback shows. Call it once per window
-/// open, after the window exists, so a window reopened from the tray picks up the current song.
+/// Keeps the title of `window` in step with the track playback shows and the configured app name.
 pub fn install(window: AnyWindowHandle, cx: &mut App) {
     let playback = Sonora::global(cx).playback.clone();
+    let settings = Sonora::global(cx).settings.clone();
     let mut last = Last::default();
+    let mut last_settings = Last::default();
     // The window is still being built here, so the first write waits until the frame is up.
     cx.defer(move |cx| publish(window, &mut Last::default(), cx));
     let watch = cx.observe(&playback, move |_, cx| publish(window, &mut last, cx));
-    cx.set_global(Installed { _watch: watch });
+    let settings_watch = cx.observe(&settings, move |_, cx| publish(window, &mut last_settings, cx));
+    cx.set_global(Installed {
+        _watch: watch,
+        _settings_watch: settings_watch,
+    });
 }
 
-/// The title the main window carries for `track`: the song, its artist and the app name while a
-/// song plays, and the app name alone otherwise. This is the one place the format lives.
-pub fn title(track: Option<&Track>) -> String {
+/// The title the main window carries for `track` and `app_name`.
+pub fn title_for(track: Option<&Track>, app_name: &str) -> String {
     match track {
-        Some(track) if track.artists.is_empty() => format!("{} - {APP_NAME}", track.name),
-        Some(track) => format!("{} - {} - {APP_NAME}", track.name, track.artists),
-        None => APP_NAME.to_owned(),
+        Some(track) if track.artists.is_empty() => format!("{} - {app_name}", track.name),
+        Some(track) => format!("{} - {} - {app_name}", track.name, track.artists),
+        None => app_name.to_owned(),
     }
+}
+
+/// The title the main window carries for `track` with the default app name.
+#[cfg(test)]
+pub fn title(track: Option<&Track>) -> String {
+    title_for(track, APP_NAME)
 }
 
 /// The title the window was last given, so a playback change that alters nothing visible costs
@@ -50,8 +62,8 @@ struct Last(Option<String>);
 impl Last {
     /// Returns the title for `track` when it differs from the one recorded, and records it.
     /// Returns `None` when the window already shows that title.
-    fn change(&mut self, track: Option<&Track>) -> Option<String> {
-        let title = title(track);
+    fn change(&mut self, track: Option<&Track>, app_name: &str) -> Option<String> {
+        let title = title_for(track, app_name);
         if self.0.as_deref() == Some(title.as_str()) {
             return None;
         }
@@ -68,8 +80,10 @@ impl Last {
 /// Writes the title for the track playback shows now, if it differs from the last one written.
 /// A failed write forgets the recorded title so the next playback change tries again.
 fn publish(window: AnyWindowHandle, last: &mut Last, cx: &mut App) {
-    let track = Sonora::global(cx).playback.read(cx).shown_track(cx);
-    let Some(title) = last.change(track.as_ref()) else {
+    let sonora = Sonora::global(cx);
+    let track = sonora.playback.read(cx).shown_track(cx);
+    let app_name = sonora.settings.read(cx).effective_app_name().to_owned();
+    let Some(title) = last.change(track.as_ref(), &app_name) else {
         return;
     };
     if let Err(error) = window.update(cx, |_, window, _| window.set_window_title(&title)) {
@@ -114,12 +128,12 @@ mod tests {
         let second = track("Dreams", "Fleetwood Mac");
 
         assert_eq!(
-            last.change(Some(&first)).as_deref(),
+            last.change(Some(&first), APP_NAME).as_deref(),
             Some("Blue Monday - New Order - Sonora"),
         );
-        assert_eq!(last.change(Some(&first)), None);
+        assert_eq!(last.change(Some(&first), APP_NAME), None);
         assert_eq!(
-            last.change(Some(&second)).as_deref(),
+            last.change(Some(&second), APP_NAME).as_deref(),
             Some("Dreams - Fleetwood Mac - Sonora"),
         );
     }
@@ -129,9 +143,9 @@ mod tests {
         let mut last = Last::default();
         let song = track("Blue Monday", "New Order");
 
-        assert!(last.change(Some(&song)).is_some());
-        assert_eq!(last.change(None).as_deref(), Some("Sonora"));
-        assert_eq!(last.change(None), None);
+        assert!(last.change(Some(&song), APP_NAME).is_some());
+        assert_eq!(last.change(None, APP_NAME).as_deref(), Some("Sonora"));
+        assert_eq!(last.change(None, APP_NAME), None);
     }
 
     #[test]
@@ -139,10 +153,10 @@ mod tests {
         let mut last = Last::default();
         let song = track("Blue Monday", "New Order");
 
-        assert!(last.change(Some(&song)).is_some());
+        assert!(last.change(Some(&song), APP_NAME).is_some());
         last.forget();
         assert_eq!(
-            last.change(Some(&song)).as_deref(),
+            last.change(Some(&song), APP_NAME).as_deref(),
             Some("Blue Monday - New Order - Sonora"),
         );
     }

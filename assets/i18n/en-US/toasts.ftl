@@ -99,9 +99,6 @@ toast-nothing-available = None of these songs are available to stream
 toast-playback-stopped = Playback stopped after several tracks in a row could not be played
 toast-track-timed-out = { $name } timed out. Check your connection
 toast-playback-timed-out = Playback stopped after several tracks in a row could not be played. The last one timed out, so check your connection
-# Only SoundCloud turns Sonora down this way, and only on Windows and macOS
-toast-track-unverified = SoundCloud doesn't let Sonora play { $name } on Windows or macOS
-toast-playback-unverified = Playback stopped. SoundCloud doesn't let Sonora play these songs on Windows or macOS
 toast-widevine-failed = Playback failed
 toast-widevine-borrowed = Try updating Widevine
 toast-throttled = { $name } is limiting playback for now. Trying again in a moment
@@ -210,6 +207,29 @@ toast-downloads-cancelled = { $count ->
     [one] Cancelled downloading { $count } track
    *[other] Cancelled downloading { $count } tracks
 }
+toast-file-saved = Saved { $name } as an audio file
+toast-file-download-started = Started downloading { $name } as an audio file
+toast-file-download-queued = Queued { $name } to download as an audio file
+toast-file-downloads-queued = { $count ->
+    [one] Queued { $count } audio file download
+   *[other] Queued { $count } audio file downloads
+}
+toast-file-download-cancelled = Cancelled downloading { $name }
+toast-file-download-failed = Could not save { $name } as an audio file
+toast-ytdlp-updated = yt-dlp { $name } is ready
+toast-ytdlp-up-to-date = yt-dlp { $name } is up to date
+toast-ytdlp-update-available = yt-dlp { $name } is available
+toast-ytdlp-update-failed = Could not update yt-dlp
+toast-deno-installed = Deno { $name } is ready
+toast-deno-install-failed = Could not install Deno
+toast-spotify-fallback-active = Playing via { $name } (free Spotify account)
+ytdlp-error-not-installed = yt-dlp is not installed for this platform. Install yt-dlp on PATH or set SONORA_YTDLP.
+ytdlp-error-outdated = YouTube changed something yt-dlp expects. Try updating yt-dlp in Settings → Storage.
+ytdlp-error-missing-ffmpeg = This audio format needs ffmpeg. Install ffmpeg on PATH or choose M4A.
+ytdlp-error-missing-js = yt-dlp needs a JavaScript runtime (Deno or Node.js) for this track.
+ytdlp-error-unavailable = This track is unavailable, private, age-restricted or region-blocked.
+ytdlp-error-rate-limited = YouTube rate-limited or rejected this download request. Try again later.
+ytdlp-error-network = Network error while downloading with yt-dlp. Check your connection and retry.
 toast-settings-broken = Fix line { $name } of settings.toml to save changes
 toast-settings-unmoved = Fix { $name } and restart Sonora to keep your settings
 toast-tray-unavailable = There is no system tray to put the icon in
@@ -280,5 +300,5 @@ toast-sample-save-failed = { $name } could not be saved
 toast-sample-save-failed-detail = The server answered 503 Service Unavailable
 toast-sample-lasting = This one stays until you close it
 toast-sample-burst = Toast number { $name }
-toast-scrobble-key-refused = { $name } refused the API key
-toast-scrobble-key-refused-note = Reconnect in Settings, or use an API key of your own.
+toast-scrobble-key-refused = { $name } refused your API key
+toast-scrobble-key-refused-note = Since 1 December 2026, Last.fm only accepts Last.fm Pro accounts.

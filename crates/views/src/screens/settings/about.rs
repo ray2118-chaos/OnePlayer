@@ -21,8 +21,8 @@ const APP_ICON: &str = "brand/sonora.svg";
 /// How large a team member's avatar draws, as a share of a list thumbnail.
 const AVATAR: f32 = 1.2;
 const LICENSE_URL: &str = "https://www.gnu.org/licenses/gpl-3.0.html";
-const SOURCE_URL: &str = "https://github.com/sonorahq/sonora";
-const CONTRIBUTORS_URL: &str = "https://github.com/sonorahq/sonora/graphs/contributors";
+const SOURCE_URL: &str = "https://github.com/ray2118-chaos/OnePlayer";
+const CONTRIBUTORS_URL: &str = "https://github.com/ray2118-chaos/OnePlayer/graphs/contributors";
 const AI_URL: &str = "https://sonorahq.org/docs/ai";
 /// How many faces stand for the contributors outside the team.
 const FACES: usize = 6;
@@ -67,7 +67,8 @@ macro_rules! member {
     };
 }
 
-const MEMBERS: [Member; 5] = [
+const MEMBERS: [Member; 6] = [
+    member!("ray2118-chaos", Role::LeadMaintainer),
     member!("nolight132", Role::LeadMaintainer),
     member!("zxsleebu", Role::Maintainer),
     member!("fx-got", Role::Maintainer),

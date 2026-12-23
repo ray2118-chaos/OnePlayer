@@ -13,6 +13,7 @@ use i18n::t;
 use router::Destination;
 use state::{Io, Outcome, PlaybackState, Repeat, Sonora, Toasts};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
+use ui::{ActiveTheme as _, Theme};
 
 #[cfg(any(target_os = "macos", windows))]
 use native::Icon;
@@ -108,6 +109,8 @@ pub struct Tray {
     shown: Shown,
     /// Whether the icon is in the tray now, which `place` compares against the setting.
     placed: bool,
+    /// Last applied custom app icon preset and path so we only rebuild on change.
+    icon_choice: (state::AppIconPreset, Option<std::path::PathBuf>),
     /// The cover the art below was loaded from, so a repeat of the same track loads nothing.
     cover: Option<Arc<str>>,
     art: Option<Arc<Art>>,
@@ -167,21 +170,32 @@ impl Tray {
         // only `place` here: settings notifies on every window move, and rebuilding `Shown`
         // allocates the caption and clones the cover each time
         let settings = Sonora::global(cx).settings.clone();
-        cx.observe(&settings, |this, _, cx| this.place(cx)).detach();
+        cx.observe(&settings, |this, _, cx| {
+            this.place(cx);
+            this.sync_icon(cx);
+            this.publish(cx);
+        })
+        .detach();
+        // Keep the native Windows tray menu polarity aligned with Sonora's active theme.
+        cx.observe_global::<Theme>(|this, cx| this.sync_theme(cx))
+            .detach();
 
         let shown = shown(None, cx);
+        icon.set_dark(cx.theme().background.l < 0.5);
         icon.show(&shown);
         crate::dock::menu(&shown, cx);
         let mut tray = Self {
             icon,
             shown,
             placed: false,
+            icon_choice: (state::AppIconPreset::Default, None),
             cover: None,
             art: None,
             artwork: None,
             _events,
         };
         tray.place(cx);
+        tray.sync_icon(cx);
         tray.follow(cx);
         tray
     }
@@ -212,6 +226,27 @@ impl Tray {
             self.cover = None;
         }
         self.publish(cx);
+        self.sync_theme(cx);
+    }
+
+    fn sync_theme(&mut self, cx: &App) {
+        self.icon.set_dark(cx.theme().background.l < 0.5);
+    }
+
+    fn sync_icon(&mut self, cx: &App) {
+        #[cfg(windows)]
+        {
+            let settings = Sonora::global(cx).settings.read(cx);
+            let choice = (settings.app_icon(), settings.app_icon_path());
+            if choice == self.icon_choice {
+                return;
+            }
+            self.icon_choice = choice.clone();
+            let rgba = crate::app_icon::render_rgba(choice.0, choice.1.as_deref(), 32);
+            self.icon.set_custom_icon(rgba);
+        }
+        #[cfg(not(windows))]
+        let _ = cx;
     }
 
     fn publish(&mut self, cx: &mut Context<Self>) {
@@ -347,7 +382,14 @@ fn shown(artwork: Option<Arc<Art>>, cx: &App) -> Shown {
             };
             clip(&full, CAPTION_LIMIT)
         }
-        None => t!("player-nothing-playing").to_string(),
+        None => {
+            let name = Sonora::global(cx).settings.read(cx).effective_app_name();
+            if name == "Sonora" {
+                t!("player-nothing-playing").to_string()
+            } else {
+                name.to_owned()
+            }
+        }
     };
     let song = track.is_some_and(|track| track.id.is_some());
     let shuffle_on = Sonora::global(cx).queue.read(cx).shuffle();

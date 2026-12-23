@@ -14,8 +14,8 @@ use music::{
 };
 use router::{Destination, navigate};
 use state::{
-    Addition, Collection, Detail, History, Library, Origin, PinOrigin as _, Playback, Progress,
-    QueuePlacement, Shelf, Sonora,
+    Addition, Collection, Detail, History, Library, Origin, Playback, Progress, QueuePlacement,
+    Shelf, Sonora,
 };
 use ui::{
     ActiveTheme as _, ArrowRing, Button, Hint, Menu, MenuItem, MenuPress, MenuSearch, Perch, Pin,
@@ -597,6 +597,10 @@ impl ItemMenu {
                         reposts.update(cx, |reposts, cx| reposts.toggle(&id, cx));
                     })
             });
+        let save_file = (!many
+            || tracks.iter().any(|track| track.provider_id().is_some()))
+            .then(|| save_file_item(tracks, shelf, cx))
+            .flatten();
         let tiles = track_tiles(tracks, &ids, shelf, imported, pinnable, cx);
 
         sections(
@@ -611,8 +615,9 @@ impl ItemMenu {
                     .collect(),
                 vec![next, queue, last],
                 album.into_iter().chain(artist).chain(radio).collect(),
-                details
+                save_file
                     .into_iter()
+                    .chain(details)
                     .chain(edit)
                     .chain(copy)
                     .chain(delete_files)
@@ -621,6 +626,73 @@ impl ItemMenu {
             ],
         )
     }
+}
+
+/// Builds a context menu item to save one or more provider tracks as plain audio files with
+/// yt-dlp (or cancel/open for a single track already in flight or on disk).
+fn save_file_item(tracks: &[Track], shelf: Shelf, cx: &App) -> Option<MenuItem> {
+    let sonora = Sonora::global(cx);
+    if shelf != Shelf::Streaming || !sonora.file_downloads.read(cx).available(cx) {
+        return None;
+    }
+    let file_downloads = sonora.file_downloads.clone();
+    if tracks.len() == 1 {
+        let track = tracks[0].clone();
+        let id = track.provider_id()?.to_owned();
+        let files = file_downloads.read(cx);
+        let active = files.running(&id) || files.queued(&id);
+        let existing = (!active)
+            .then(|| files.existing_path(&track, cx))
+            .flatten();
+        let (label, icon) = match (active, existing.is_some()) {
+            (true, _) => (t!("download-cancel"), "icons/download.svg"),
+            (false, true) => (t!("download-open"), "icons/folder.svg"),
+            (false, false) => (t!("download-title"), "icons/download.svg"),
+        };
+        return Some(
+            MenuItem::new("save-audio-file", label)
+                .icon(icon)
+                .on_click(move |_, _, cx| {
+                    if let Some(path) = &existing {
+                        #[cfg(windows)]
+                        {
+                            let mut cmd = std::process::Command::new("explorer.exe");
+                            cmd.arg("/select,").arg(path);
+                            if cmd.spawn().is_err()
+                                && let Some(parent) = path.parent()
+                            {
+                                let _ = open::that_detached(parent);
+                            }
+                        }
+                        #[cfg(not(windows))]
+                        {
+                            let target = path.parent().unwrap_or(path);
+                            if let Err(error) = open::that_detached(target) {
+                                log::warn!("downloads: cannot open {}: {error:#}", target.display());
+                            }
+                        }
+                        return;
+                    }
+                    file_downloads.update(cx, |files, cx| files.toggle(&track, cx));
+                }),
+        );
+    }
+    let batch: Vec<Track> = tracks
+        .iter()
+        .filter(|track| track.provider_id().is_some())
+        .cloned()
+        .collect();
+    if batch.is_empty() {
+        return None;
+    }
+    let count = batch.len();
+    Some(
+        MenuItem::new("save-audio-files", t!("menu-save-audio-files", count = count))
+            .icon("icons/download.svg")
+            .on_click(move |_, _, cx| {
+                file_downloads.update(cx, |files, cx| files.queue_tracks(&batch, cx));
+            }),
+    )
 }
 
 /// A queue item for the playable tracks of a selection, on one placement path for one song and
@@ -1780,7 +1852,7 @@ fn collection_queue_items(origin: Origin, playback: Entity<Playback>, cx: &App) 
 }
 
 fn transport_items(pin: &Pin, playback: Entity<Playback>, cx: &App) -> Vec<MenuItem> {
-    let Some(played) = pin.plays() else {
+    let Some(played) = Origin::of_pin(pin) else {
         return Vec::new();
     };
     let seed = match pin.kind {
@@ -1825,7 +1897,7 @@ fn transport_items(pin: &Pin, playback: Entity<Playback>, cx: &App) -> Vec<MenuI
 fn radio_item(
     seed: RadioSeed,
     id: &ItemId,
-    name: impl Into<Arc<str>>,
+    name: impl Into<SharedString>,
     playback: &Entity<Playback>,
     cx: &App,
 ) -> Option<MenuItem> {

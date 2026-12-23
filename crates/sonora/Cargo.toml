@@ -13,7 +13,6 @@ hot-reload = ["gpui/hot-reload"]
 runtime-shaders = ["gpui_platform/runtime_shaders"]
 
 [dependencies]
-agent.workspace = true
 anyhow.workspace = true
 bytes.workspace = true
 cli.workspace = true
@@ -38,6 +37,7 @@ subsonic.workspace = true
 tidal.workspace = true
 youtube.workspace = true
 state.workspace = true
+sound.workspace = true
 storage.workspace = true
 input.workspace = true
 router.workspace = true
@@ -87,7 +87,10 @@ raw-window-handle.workspace = true
 raw-window-handle.workspace = true
 resvg.workspace = true
 widestring.workspace = true
-windows.workspace = true
+windows = { workspace = true, features = [
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+] }
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Security",

@@ -18,7 +18,6 @@ use gpui::{
     ScrollHandle, SharedString, WeakEntity, Window, div, point, px, relative,
 };
 use i18n::t;
-use logic::tables::ranked;
 use music::features::SongArrival;
 use music::{Arrival, ItemId, Shape, Track, TrackId};
 use router::{Destination, LibraryTab, navigate};
@@ -1570,10 +1569,11 @@ fn sort_folded_by<'a>(
     direction: Sort,
     name: impl Fn(&usize) -> Option<&'a str>,
 ) {
-    let descending = matches!(direction, Sort::Descending);
-    ranked(rows, descending, |row| {
-        text::fold(name(&row).unwrap_or_default())
-    });
+    let key = |row: &usize| text::fold(name(row).unwrap_or_default());
+    match direction {
+        Sort::Ascending => rows.sort_by_cached_key(key),
+        Sort::Descending => rows.sort_by_cached_key(|row| std::cmp::Reverse(key(row))),
+    }
 }
 
 fn deck_heights(rows: &[DeckRow], tile: Pixels, heading: Pixels) -> Vec<Pixels> {

@@ -1,4 +1,3 @@
-use logic::tables::within;
 use music::Track;
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -22,7 +21,10 @@ impl TrackSieve {
             return false;
         }
         match self.duration {
-            Some(span) => within(track.duration.as_secs_f32(), span),
+            Some((low, high)) => {
+                let seconds = track.duration.as_secs_f32();
+                seconds >= low - 0.5 && seconds <= high + 0.5
+            }
             None => true,
         }
     }

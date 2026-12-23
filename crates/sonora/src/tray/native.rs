@@ -172,6 +172,63 @@ impl Icon {
         self.show.set_text(&shown.show);
         self.quit.set_text(&shown.quit);
     }
+
+    /// Switches the native Win32 popup menu theme (dark vs light) so the tray menu matches
+    /// Sonora's active theme immediately.
+    pub fn set_dark(&self, dark: bool) {
+        #[cfg(windows)]
+        apply_win32_menu_theme(dark);
+        #[cfg(not(windows))]
+        let _ = dark;
+    }
+
+    /// Replaces the tray icon image with a custom `RGBA8` preset/logo (or restores the default
+    /// Sonora logo when `rgba` is `None`).
+    #[cfg(windows)]
+    pub fn set_custom_icon(&mut self, rgba: Option<Vec<u8>>) {
+        let next = match rgba.and_then(|data| tray_icon::Icon::from_rgba(data, 32, 32).ok()) {
+            Some(icon) => icon,
+            None => self.logo.clone(),
+        };
+        if let Some(tray) = &self.icon
+            && let Err(error) = tray.set_icon(Some(next))
+        {
+            log::warn!("tray: cannot update custom tray icon: {error:#}");
+        }
+    }
+}
+
+/// Calls Windows `uxtheme.dll` ordinals 135 (`SetPreferredAppMode`) and 136 (`FlushMenuThemes`)
+/// so native `HMENU` context menus (used by `tray-icon`/`muda`) follow dark or light mode.
+#[cfg(windows)]
+fn apply_win32_menu_theme(dark: bool) {
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
+    use windows::core::{PCSTR, w};
+
+    type SetPreferredAppModeFn = unsafe extern "system" fn(i32) -> i32;
+    type FlushMenuThemesFn = unsafe extern "system" fn();
+
+    // PreferredAppMode: 2 = ForceDark, 3 = ForceLight.
+    let mode: i32 = match dark {
+        true => 2,
+        false => 3,
+    };
+
+    unsafe {
+        let module = GetModuleHandleW(w!("uxtheme.dll"))
+            .or_else(|_| LoadLibraryW(w!("uxtheme.dll")));
+        let Ok(module) = module else {
+            return;
+        };
+        if let Some(set_mode) = GetProcAddress(module, PCSTR::from_raw(135 as *const u8)) {
+            let set_mode: SetPreferredAppModeFn = std::mem::transmute(set_mode);
+            set_mode(mode);
+        }
+        if let Some(flush) = GetProcAddress(module, PCSTR::from_raw(136 as *const u8)) {
+            let flush: FlushMenuThemesFn = std::mem::transmute(flush);
+            flush();
+        }
+    }
 }
 
 /// Loads the Windows artwork from the executable at the system tray's current pixel size.

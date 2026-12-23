@@ -15,7 +15,7 @@ use music::SignInPrompt;
 use router::{Destination, SettingsPage, SettingsTab, navigate};
 use state::{
     AppSettings, Contributors, Drm, Equalizer, Io, Outputs, Playback, Scan, Scrobbling, Session,
-    SessionState, Sleep, Soloist, Sonora, Updates,
+    SessionState, Sleep, Soloist, Sonora, Updates, FileDownloads,
 };
 use ui::FocusAfterFrame as _;
 use ui::{
@@ -116,6 +116,15 @@ enum Slot {
     PlayerBarIslandPage,
     PlayerBarTransparent,
     PlayerBarTimeLeft,
+    TaskbarStrip,
+    TaskbarStripPosition,
+    TaskbarStripOffset,
+    TaskbarStripLyrics,
+    TaskbarStripCard,
+    TaskbarStripVisualizer,
+    TaskbarStripVisualizerStyle,
+    TaskbarStripVisualizerColor,
+    TaskbarStripVisualizerCustomColor,
     FullscreenControlsAutohide,
     OsFullscreen,
     Lyrics,
@@ -136,9 +145,15 @@ enum Slot {
     KeepTracks,
     CacheSize,
     CacheUsage,
+    DownloadFolder,
+    DownloadFormat,
+    DownloadLayout,
+    DownloadQueue,
     DownloadsUsage,
     OfflineMode,
     OpenDownloads,
+    YtDlpTool,
+    YtDlpCompanions,
     Sleep,
     StayAwake,
     StreamQuality,
@@ -153,6 +168,7 @@ enum Slot {
     MatchRate,
     Equalizer,
     SpotifyConnect,
+    SpotifyFallback,
     SpotifyConnectName,
     SpotifyConnectCustom,
     SessionsButton,
@@ -179,6 +195,8 @@ enum Slot {
     Language,
     Tray,
     TrayIcon,
+    AppName,
+    AppIcon,
     NowPlayingOnFileOpen,
     TaskbarProgress,
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -260,6 +278,7 @@ pub struct SettingsView {
     storage: Option<Task<()>>,
     drm: Entity<Drm>,
     soloist: Entity<Soloist>,
+    file_downloads: Entity<FileDownloads>,
     equalizer: Entity<Equalizer>,
     settings: Entity<AppSettings>,
     outputs: Entity<Outputs>,
@@ -325,12 +344,16 @@ pub struct SettingsView {
     scrobble_second: Entity<Input>,
     /// The field for the custom name Sonora goes by in Spotify's device list.
     connect_name: Entity<Input>,
+    /// Hex color input for the taskbar mini-player visualizer.
+    vis_color_input: Entity<Input>,
+    /// Optional custom display name for the window title, taskbar and tray.
+    app_name_input: Entity<Input>,
     /// The address of the listener's own Sonora Sessions server.
     sessions_server: Entity<Input>,
     /// The address of the listener's own cover server for the Discord status.
     cover_server: Entity<Input>,
-    /// The service whose link dialog is open, by slug, and what the dialog asks for.
-    scrobble_prompt: Option<(&'static str, scrobble::Link)>,
+    /// The service whose link dialog is open, by slug.
+    scrobble_prompt: Option<&'static str>,
     /// The provider whose sign-in choice is up, by slug and name.
     sign_in_for: Option<(&'static str, &'static str)>,
     /// Holds the key focus while a dialog is up, so escape reaches the page and closes it,
@@ -397,6 +420,7 @@ impl SettingsView {
         let equalizer = Sonora::global(cx).equalizer.clone();
         let outputs = Sonora::global(cx).outputs.clone();
         let soloist = Sonora::global(cx).soloist.clone();
+        let file_downloads = Sonora::global(cx).file_downloads.clone();
         let updates = Sonora::global(cx).updates.clone();
         accounts::install(cx);
         cx.observe(&updates, |this, _, cx| this.remeasure(cx))
@@ -406,6 +430,8 @@ impl SettingsView {
             .detach();
         cx.observe(&drm, |this, _, cx| this.remeasure(cx)).detach();
         cx.observe(&soloist, |this, _, cx| this.remeasure(cx))
+            .detach();
+        cx.observe(&file_downloads, |this, _, cx| this.remeasure(cx))
             .detach();
         cx.observe(&equalizer, |this, _, cx| this.remeasure(cx))
             .detach();
@@ -481,6 +507,17 @@ impl SettingsView {
         })
         .detach();
 
+        let app_name_input = cx.new(|cx| Input::new("settings-app-name-hint", cx).compact());
+        let initial_app_name = settings.read(cx).custom_app_name().to_owned();
+        app_name_input.update(cx, |input, cx| input.set_text(initial_app_name, cx));
+        cx.observe(&app_name_input, |this, input, cx| {
+            let text = input.read(cx).text().to_owned();
+            this.settings.update(cx, |settings, cx| {
+                settings.set_custom_app_name(text, cx)
+            });
+        })
+        .detach();
+
         let connect_name = cx.new(|cx| Input::new("settings-spotify-connect-name", cx).compact());
         let custom = settings.read(cx).spotify_connect_custom_name().to_owned();
         connect_name.update(cx, |input, cx| input.set_text(custom, cx));
@@ -489,6 +526,29 @@ impl SettingsView {
             this.settings.update(cx, |settings, cx| {
                 settings.set_spotify_connect_custom_name(text, cx)
             });
+        })
+        .detach();
+
+        let vis_color_input =
+            cx.new(|cx| Input::new("settings-taskbar-vis-custom-color", cx).compact());
+        let initial_hex = settings
+            .read(cx)
+            .taskbar_strip_visualizer_custom_color()
+            .to_owned();
+        vis_color_input.update(cx, |input, cx| input.set_text(initial_hex, cx));
+        cx.observe(&vis_color_input, |this, input, cx| {
+            let text = input.read(cx).text().trim().to_owned();
+            let raw = text.strip_prefix('#').unwrap_or(&text);
+            if raw.len() == 6 && raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+                let normalized = format!("#{raw}");
+                this.settings.update(cx, |settings, cx| {
+                    settings.set_taskbar_strip_visualizer_custom_color(normalized, cx);
+                    settings.set_taskbar_strip_visualizer_color(
+                        state::TaskbarVisualizerColor::Custom,
+                        cx,
+                    );
+                });
+            }
         })
         .detach();
 
@@ -532,6 +592,7 @@ impl SettingsView {
             playback,
             drm,
             soloist,
+            file_downloads,
             equalizer,
             settings,
             outputs,
@@ -580,6 +641,8 @@ impl SettingsView {
             scrobble_first: cx.new(|cx| Input::new("common-api-key", cx)),
             scrobble_second: cx.new(|cx| Input::new("settings-scrobble-secret", cx)),
             connect_name,
+            vis_color_input,
+            app_name_input,
             sessions_server,
             cover_server,
             scrobble_prompt: None,
@@ -1054,6 +1117,8 @@ impl SettingsView {
                 t!("settings-close-to-tray-detail"),
             ),
             Slot::TrayIcon => (t!("settings-tray-icon"), t!("settings-tray-icon-detail")),
+            Slot::AppName => (t!("settings-app-name"), t!("settings-app-name-detail")),
+            Slot::AppIcon => (t!("settings-app-icon"), t!("settings-app-icon-detail")),
             Slot::NowPlayingOnFileOpen => (
                 t!("settings-now-playing-on-file-open"),
                 t!("settings-now-playing-on-file-open-detail"),
@@ -1116,6 +1181,42 @@ impl SettingsView {
             Slot::PlayerBarTimeLeft => (
                 t!("settings-player-bar-time-left"),
                 t!("settings-player-bar-time-left-detail"),
+            ),
+            Slot::TaskbarStrip => (
+                t!("settings-taskbar-strip"),
+                t!("settings-taskbar-strip-detail"),
+            ),
+            Slot::TaskbarStripPosition => (
+                t!("settings-taskbar-strip-position"),
+                t!("settings-taskbar-strip-position-detail"),
+            ),
+            Slot::TaskbarStripOffset => (
+                t!("settings-taskbar-strip-offset"),
+                t!("settings-taskbar-strip-offset-detail"),
+            ),
+            Slot::TaskbarStripLyrics => (
+                t!("settings-taskbar-strip-lyrics"),
+                t!("settings-taskbar-strip-lyrics-detail"),
+            ),
+            Slot::TaskbarStripCard => (
+                t!("settings-taskbar-strip-card"),
+                t!("settings-taskbar-strip-card-detail"),
+            ),
+            Slot::TaskbarStripVisualizer => (
+                t!("settings-taskbar-strip-visualizer"),
+                t!("settings-taskbar-strip-visualizer-detail"),
+            ),
+            Slot::TaskbarStripVisualizerStyle => (
+                t!("settings-taskbar-vis-style"),
+                t!("settings-taskbar-vis-style-detail"),
+            ),
+            Slot::TaskbarStripVisualizerColor => (
+                t!("settings-taskbar-vis-color"),
+                t!("settings-taskbar-vis-color-detail"),
+            ),
+            Slot::TaskbarStripVisualizerCustomColor => (
+                t!("settings-taskbar-vis-custom-color"),
+                t!("settings-taskbar-vis-custom-color-detail"),
             ),
             Slot::VisualizerScreens => (
                 t!("settings-visualizer-screens"),
@@ -1229,9 +1330,33 @@ impl SettingsView {
                 t!("settings-offline-mode"),
                 t!("settings-offline-mode-detail"),
             ),
+            Slot::DownloadFolder => (
+                t!("settings-download-folder"),
+                t!("settings-download-folder-detail"),
+            ),
+            Slot::DownloadFormat => (
+                t!("settings-download-format"),
+                t!("settings-download-format-detail"),
+            ),
+            Slot::DownloadLayout => (
+                t!("settings-download-layout"),
+                t!("settings-download-layout-detail"),
+            ),
+            Slot::DownloadQueue => (
+                t!("settings-group-download-queue"),
+                t!("settings-download-queue-detail"),
+            ),
             Slot::OpenDownloads => (
                 t!("settings-downloads-open"),
                 t!("settings-downloads-open-detail"),
+            ),
+            Slot::YtDlpTool => (
+                t!("settings-ytdlp-title"),
+                t!("settings-ytdlp-detail"),
+            ),
+            Slot::YtDlpCompanions => (
+                t!("settings-ytdlp-companions"),
+                t!("settings-ytdlp-companions-detail"),
             ),
             Slot::StreamQuality => (
                 t!("settings-stream-quality"),
@@ -1316,6 +1441,10 @@ impl SettingsView {
                 t!("settings-spotify-connect-custom"),
                 t!("settings-spotify-connect-custom-detail"),
             ),
+            Slot::SpotifyFallback => (
+                t!("settings-spotify-fallback"),
+                t!("settings-spotify-fallback-detail"),
+            ),
             Slot::SessionsButton => (t!("settings-sessions-button"), SharedString::default()),
             Slot::SessionsOfficial => (t!("settings-sessions-official"), SharedString::default()),
             Slot::SessionsServer => (t!("common-server-address"), SharedString::default()),
@@ -1394,6 +1523,8 @@ impl SettingsView {
             Slot::Language => self.language_row(cx),
             Slot::Tray => self.tray_row(cx),
             Slot::TrayIcon => self.tray_icon_row(cx),
+            Slot::AppName => self.app_name_row(cx),
+            Slot::AppIcon => self.app_icon_row(cx),
             Slot::NowPlayingOnFileOpen => self.now_playing_on_file_open_row(cx),
             Slot::TaskbarProgress => self.taskbar_progress_row(cx),
             Slot::Accounts => div().into_any_element(),
@@ -1413,6 +1544,17 @@ impl SettingsView {
             Slot::PlayerBarIslandPage => self.player_bar_island_page_row(cx),
             Slot::PlayerBarTransparent => self.player_bar_transparent_row(cx),
             Slot::PlayerBarTimeLeft => self.player_bar_time_left_row(cx),
+            Slot::TaskbarStrip => self.taskbar_strip_row(cx),
+            Slot::TaskbarStripPosition => self.taskbar_strip_position_row(cx),
+            Slot::TaskbarStripOffset => self.taskbar_strip_offset_row(cx),
+            Slot::TaskbarStripLyrics => self.taskbar_strip_lyrics_row(cx),
+            Slot::TaskbarStripCard => self.taskbar_strip_card_row(cx),
+            Slot::TaskbarStripVisualizer => self.taskbar_strip_visualizer_row(cx),
+            Slot::TaskbarStripVisualizerStyle => self.taskbar_strip_visualizer_style_row(cx),
+            Slot::TaskbarStripVisualizerColor => self.taskbar_strip_visualizer_color_row(cx),
+            Slot::TaskbarStripVisualizerCustomColor => {
+                self.taskbar_strip_visualizer_custom_color_row(cx)
+            }
             Slot::VisualizerScreens => self.visualizer_screens_row(cx),
             Slot::VisualizerAbsolute => self.visualizer_absolute_row(cx),
             Slot::BackgroundImage => self.background_image_row(cx),
@@ -1444,7 +1586,13 @@ impl SettingsView {
             Slot::CacheUsage => self.cache_usage_row(cx),
             Slot::DownloadsUsage => self.downloads_usage_row(cx),
             Slot::OfflineMode => self.offline_mode_row(cx),
+            Slot::DownloadFolder => self.download_folder_row(cx),
+            Slot::DownloadFormat => self.download_format_row(cx),
+            Slot::DownloadLayout => self.download_layout_row(cx),
+            Slot::DownloadQueue => self.download_queue_row(cx),
             Slot::OpenDownloads => self.open_downloads_row(cx),
+            Slot::YtDlpTool => self.ytdlp_tool_row(cx),
+            Slot::YtDlpCompanions => self.ytdlp_companions_row(cx),
             Slot::StreamQuality => self.stream_quality_row(cx),
             Slot::StreamFormat => self.stream_format_row(cx),
             Slot::StreamBitrate => self.stream_bitrate_row(cx),
@@ -1466,6 +1614,7 @@ impl SettingsView {
             Slot::Romanized => self.romanized_lyrics_row(cx),
             Slot::LyricsForLocal => self.lyrics_for_local_files_row(cx),
             Slot::SpotifyConnect => self.spotify_connect_row(cx),
+            Slot::SpotifyFallback => self.spotify_fallback_row(cx),
             Slot::SpotifyConnectName => self.spotify_connect_name_row(cx),
             Slot::SpotifyConnectCustom => self.spotify_connect_custom_row(cx),
             Slot::SessionsButton => self.sessions_button_row(cx),
@@ -2072,8 +2221,8 @@ impl Render for SettingsView {
             .when(self.credentials_for.is_some(), |this| {
                 this.child(self.credentials_prompt(cx).into_any_element())
             })
-            .when_some(self.scrobble_prompt, |this, (service, link)| {
-                this.child(self.scrobble_modal(service, link, cx).into_any_element())
+            .when_some(self.scrobble_prompt, |this, service| {
+                this.child(self.scrobble_modal(service, cx).into_any_element())
             })
             .when_some(sign_in_for, |this, (slug, provider)| {
                 this.child(self.sign_in_prompt(slug, provider, cx).into_any_element())

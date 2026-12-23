@@ -5,24 +5,65 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Error;
-use archive::catalog::CatalogSource;
 use gpui::{Context, Entity, EventEmitter, Task};
 use i18n::t;
-use logic::session::{BACKOFF, Failure, HEARTBEAT, offline_mode};
 use music::features::{AccountPages, Downloads, Qualities};
 use music::link::Linked;
 use music::{
     Catalog, Features, ItemId, Libraries, Library, MusicApi, MusicProvider, Offer, PlaybackFactory,
-    PromptSink, ProviderSession, ScanDepth, ScanReport, Shape, SignIn, SignInProblem, SignInPrompt,
-    Track, TrackId, UserProfile,
+    PromptSink, ProviderSession, ScanDepth, ScanReport, Shape, SignIn, SignInFailure,
+    SignInProblem, SignInPrompt, Track, TrackId, UserProfile,
 };
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::AbortHandle;
 
+use crate::catalog::CatalogSource;
 use crate::settings::AppSettings;
 use crate::{Io, Network, Outcome, Scan, Shelf, Target, Toast, Toasts, join};
+
+const HEARTBEAT: Duration = Duration::from_secs(30);
 /// How often the sign-in window is asked whether the user is through.
 const WINDOW_POLL: Duration = Duration::from_millis(300);
+const BACKOFF: [Duration; 5] = [
+    Duration::ZERO,
+    Duration::from_secs(5),
+    Duration::from_secs(15),
+    Duration::from_secs(60),
+    Duration::from_secs(300),
+];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failure {
+    pub problem: Option<SignInProblem>,
+    pub summary: String,
+    pub detail: Option<String>,
+}
+
+impl Failure {
+    fn new(error: &Error) -> Self {
+        let reason = format!("{error:#}");
+        let problem = error
+            .downcast_ref::<SignInFailure>()
+            .map(|failure| failure.0)
+            .or_else(|| music::trouble::offline(&reason).then_some(SignInProblem::Network));
+        let detail = error
+            .chain()
+            .skip(1)
+            .map(ToString::to_string)
+            .collect::<Vec<_>>();
+        Self {
+            problem,
+            summary: error.to_string(),
+            detail: (!detail.is_empty()).then(|| detail.join(": ")),
+        }
+    }
+
+    /// Whether the sign-in failed because there was no network, rather than because the account
+    /// was refused. A provider that was only unreachable is still the user's.
+    pub fn offline(&self) -> bool {
+        self.problem == Some(SignInProblem::Network)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SessionState {
@@ -148,6 +189,12 @@ pub struct Session {
     local_playback: Option<Arc<dyn PlaybackFactory>>,
     local_features: Features,
     local_task: Option<Task<()>>,
+    /// Filesystem watcher over configured local music folders so files added, renamed or
+    /// deleted outside Sonora trigger a quiet rescan automatically.
+    _local_watcher: Option<notify::RecommendedWatcher>,
+    _local_watch_task: Option<Task<()>>,
+    /// Tracks which folder list the active watcher covers so quick rescans don't recreate it.
+    watched_folders: Vec<PathBuf>,
     /// Protects a newer folder selection from a scan that was already finishing when cancelled.
     local_revision: u64,
     /// The scan warning for the current folder selection, withdrawn when that selection changes.
@@ -237,6 +284,9 @@ impl Session {
             local_playback,
             local_features: Features::default(),
             local_task: None,
+            _local_watcher: None,
+            _local_watch_task: None,
+            watched_folders: Vec::new(),
             local_revision: 0,
             local_warning: None,
             scanning: false,
@@ -1759,6 +1809,9 @@ impl Session {
         });
         self.scan_depth = self.scan_depth.max(depth);
         if folders.is_empty() {
+            self._local_watcher = None;
+            self._local_watch_task = None;
+            self.watched_folders.clear();
             self.scanning = false;
             self.scan_depth = ScanDepth::Quick;
             self.local_provider.sign_out();
@@ -1780,6 +1833,7 @@ impl Session {
         let provider = self.local_provider.clone();
         let io = self.io.clone();
         let depth = self.scan_depth;
+        self.ensure_local_watcher(&folders, cx);
         self.scanning = true;
         cx.notify();
         self.local_task = Some(cx.spawn(async move |this, cx| {
@@ -1871,6 +1925,118 @@ impl Session {
         self.local_features = session.features;
         cx.notify();
         cx.emit(SessionEvent::LocalChanged);
+    }
+    /// Returns an anonymous `(api, playback)` pair for the named provider slug (e.g. `"youtube"`),
+    /// used as an audio fallback when another provider refuses playback on a free account.
+    pub fn guest_bridge(&self, slug: &str) -> Option<(Arc<dyn MusicApi>, Arc<dyn PlaybackFactory>)> {
+        self.providers
+            .iter()
+            .find(|provider| provider.kind() == slug)
+            .and_then(|provider| provider.guest_bridge())
+    }
+
+    /// Returns an anonymous `(api, downloader)` pair for the named provider slug (e.g. `"youtube"`),
+    /// used so tracks on providers without yt-dlp (e.g. Spotify) can be matched and saved.
+    pub fn guest_downloader(
+        &self,
+        slug: &str,
+    ) -> Option<(Arc<dyn MusicApi>, Arc<dyn music::features::YtDlpDownloads>)> {
+        self.providers
+            .iter()
+            .find(|provider| provider.kind() == slug)
+            .and_then(|provider| provider.guest_downloader())
+    }
+
+    /// Watches `folders` recursively for audio file changes (debounced ~1.5 s) and triggers a
+    /// quiet `ScanDepth::Quick` rescan so external additions, renames and deletions appear
+    /// automatically.
+    fn ensure_local_watcher(&mut self, folders: &[PathBuf], cx: &mut Context<Self>) {
+        use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
+        if self.watched_folders == folders && self._local_watcher.is_some() {
+            return;
+        }
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+        let watcher = RecommendedWatcher::new(
+            move |result: notify::Result<Event>| {
+                let Ok(event) = result else {
+                    return;
+                };
+                let relevant = matches!(
+                    event.kind,
+                    EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(_)
+                ) && event
+                    .paths
+                    .iter()
+                    .any(|path| path.is_dir() || is_audio_path(path));
+                if relevant {
+                    let _ = tx.send(());
+                }
+            },
+            Config::default(),
+        );
+        let Ok(mut watcher) = watcher else {
+            log::warn!("local: cannot start folder watcher");
+            return;
+        };
+        let mut watching_any = false;
+        for folder in folders {
+            if folder.is_dir() {
+                match watcher.watch(folder, RecursiveMode::Recursive) {
+                    Ok(()) => watching_any = true,
+                    Err(error) => {
+                        log::warn!("local: cannot watch {}: {error}", folder.display());
+                    }
+                }
+            }
+        }
+        if !watching_any {
+            self._local_watcher = None;
+            self._local_watch_task = None;
+            self.watched_folders.clear();
+            return;
+        }
+        self._local_watcher = Some(watcher);
+        self.watched_folders = folders.to_vec();
+        self._local_watch_task = Some(cx.spawn(async move |this, cx| {
+            while rx.recv().await.is_some() {
+                cx.background_executor()
+                    .timer(Duration::from_millis(1500))
+                    .await;
+                while rx.try_recv().is_ok() {}
+                let ok = this
+                    .update(cx, |this, cx| {
+                        if !this.local_folders.is_empty() && !this.scanning {
+                            this.rescan_local(ScanDepth::Quick, cx);
+                        }
+                    })
+                    .is_ok();
+                if !ok {
+                    break;
+                }
+            }
+        }));
+    }
+}
+
+/// Returns whether `path` has a common audio file extension worth triggering a local rescan.
+fn is_audio_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "mp3" | "m4a" | "mp4" | "flac" | "opus" | "ogg" | "wav" | "webm" | "aac" | "aiff"
+                    | "wma"
+            )
+        })
+}
+
+/// The failure a session kept offline on purpose reports, which reads as a lost network.
+fn offline_mode() -> Failure {
+    Failure {
+        problem: Some(SignInProblem::Network),
+        summary: "offline mode is on".to_owned(),
+        detail: None,
     }
 }
 

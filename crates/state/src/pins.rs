@@ -4,12 +4,11 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use gpui::{App, Context, Entity};
-use logic::library::Shelf;
 use music::features::Pins as ProviderPins;
 use music::{ItemId, PinTarget, PinTargetKind, Track, TrackId};
 use ui::{Pin, PinKind};
 
-use crate::library::{Library, LibraryEvent};
+use crate::library::{Library, LibraryEvent, Shelf};
 use crate::session::{Session, SessionEvent};
 use crate::settings::AppSettings;
 use crate::{Outcome, Target, Toast, Toasts};

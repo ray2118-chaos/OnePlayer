@@ -4,8 +4,11 @@ use gpui::{
     relative,
 };
 use i18n::t;
-use state::{PlayerBarIsland, PlayerBarLayout};
-use ui::{ActiveTheme as _, OptionCard, Switch};
+use state::{
+    PlayerBarIsland, PlayerBarLayout, TaskbarStripPosition, TaskbarVisualizerColor,
+    TaskbarVisualizerStyle,
+};
+use ui::{ActiveTheme as _, Button, OptionCard, Switch};
 
 use super::rows::{Announced as _, grid};
 use super::{Group, Row, SettingsView, Slot};
@@ -18,12 +21,330 @@ impl SettingsView {
     /// The Player bar page: the layout cards under the page's own title, then when the bar
     /// floats as an island and where, the bar's material and its clock, all in one group.
     pub(super) fn player_bar_groups(&self) -> Vec<Group> {
-        vec![Group::untitled().cards(Slot::PlayerBarLayout).rows([
-            Slot::PlayerBarIsland,
-            Slot::PlayerBarIslandPage,
-            Slot::PlayerBarTransparent,
-            Slot::PlayerBarTimeLeft,
-        ])]
+        vec![
+            Group::untitled().cards(Slot::PlayerBarLayout).rows([
+                Slot::PlayerBarIsland,
+                Slot::PlayerBarIslandPage,
+                Slot::PlayerBarTransparent,
+                Slot::PlayerBarTimeLeft,
+            ]),
+            Group::new("settings-group-taskbar-strip").rows([
+                Slot::TaskbarStrip,
+                Slot::TaskbarStripPosition,
+                Slot::TaskbarStripOffset,
+                Slot::TaskbarStripLyrics,
+                Slot::TaskbarStripCard,
+                Slot::TaskbarStripVisualizer,
+                Slot::TaskbarStripVisualizerStyle,
+                Slot::TaskbarStripVisualizerColor,
+                Slot::TaskbarStripVisualizerCustomColor,
+            ]),
+        ]
+    }
+
+    pub(super) fn taskbar_strip_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let on = self.settings.read(cx).taskbar_strip();
+        Row::switch(
+            t!("settings-taskbar-strip"),
+            Switch::new("taskbar-strip-enabled", on).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.settings
+                        .update(cx, |settings, cx| settings.set_taskbar_strip(!on, cx));
+                },
+            )),
+        )
+        .detail(t!("settings-taskbar-strip-detail"))
+        .into_any_element()
+    }
+
+    pub(super) fn taskbar_strip_position_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let settings = self.settings.read(cx);
+        let chosen = settings.taskbar_strip_position();
+        let enabled = settings.taskbar_strip();
+        let choices = ui::TabBar::segmented(
+            "taskbar-strip-position",
+            TaskbarStripPosition::ALL
+                .iter()
+                .copied()
+                .map(|pos| (pos, i18n::lookup(pos.key(), None))),
+            chosen,
+            cx.listener(|this, pos: &TaskbarStripPosition, _, cx| {
+                let pos = *pos;
+                this.settings.update(cx, |settings, cx| {
+                    settings.set_taskbar_strip_position(pos, cx)
+                });
+            }),
+        )
+        .flex_none();
+        Row::new(
+            t!("settings-taskbar-strip-position"),
+            div()
+                .when(!enabled, |this| this.opacity(0.5))
+                .child(choices.name(t!("settings-taskbar-strip-position")))
+                .into_any_element(),
+        )
+        .detail(t!("settings-taskbar-strip-position-detail"))
+        .into_any_element()
+    }
+
+    pub(super) fn taskbar_strip_lyrics_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let settings = self.settings.read(cx);
+        let on = settings.taskbar_strip_lyrics();
+        let enabled = settings.taskbar_strip();
+        Row::switch(
+            t!("settings-taskbar-strip-lyrics"),
+            Switch::new("taskbar-strip-lyrics", on)
+                .disabled(!enabled)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.update(cx, |settings, cx| {
+                        settings.set_taskbar_strip_lyrics(!on, cx)
+                    });
+                })),
+        )
+        .detail(t!("settings-taskbar-strip-lyrics-detail"))
+        .into_any_element()
+    }
+
+    pub(super) fn taskbar_strip_card_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let settings = self.settings.read(cx);
+        let on = settings.taskbar_strip_card();
+        let enabled = settings.taskbar_strip();
+        Row::switch(
+            t!("settings-taskbar-strip-card"),
+            Switch::new("taskbar-strip-card", on)
+                .disabled(!enabled)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.update(cx, |settings, cx| {
+                        settings.set_taskbar_strip_card(!on, cx)
+                    });
+                })),
+        )
+        .detail(t!("settings-taskbar-strip-card-detail"))
+        .into_any_element()
+    }
+
+    pub(super) fn taskbar_strip_offset_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let settings = self.settings.read(cx);
+        let offset = settings.taskbar_strip_offset();
+        let enabled = settings.taskbar_strip();
+        let value = match offset {
+            0 => "0 px".to_owned(),
+            n if n > 0 => format!("+{n} px"),
+            n => format!("{n} px"),
+        };
+        Row::new(
+            t!("settings-taskbar-strip-offset"),
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .when(!enabled, |this| this.opacity(0.5))
+                .child(
+                    Button::new("taskbar-strip-offset-left")
+                        .icon("icons/chevron-left.svg")
+                        .tooltip("settings-taskbar-strip-offset-left")
+                        .small()
+                        .ghost()
+                        .disabled(!enabled || offset <= -120)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.settings.update(cx, |settings, cx| {
+                                settings.set_taskbar_strip_offset(offset - 4, cx)
+                            });
+                        })),
+                )
+                .child(
+                    div()
+                        .min_w(gpui::px(54.))
+                        .text_center()
+                        .text_sm()
+                        .text_color(cx.theme().foreground)
+                        .child(value),
+                )
+                .child(
+                    Button::new("taskbar-strip-offset-right")
+                        .icon("icons/chevron-right.svg")
+                        .tooltip("settings-taskbar-strip-offset-right")
+                        .small()
+                        .ghost()
+                        .disabled(!enabled || offset >= 120)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.settings.update(cx, |settings, cx| {
+                                settings.set_taskbar_strip_offset(offset + 4, cx)
+                            });
+                        })),
+                )
+                .when(offset != 0, |this| {
+                    this.child(
+                        Button::new("taskbar-strip-offset-reset")
+                            .label(t!("settings-download-folder-reset"))
+                            .small()
+                            .ghost()
+                            .disabled(!enabled)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings.update(cx, |settings, cx| {
+                                    settings.set_taskbar_strip_offset(0, cx)
+                                });
+                            })),
+                    )
+                })
+                .into_any_element(),
+        )
+        .detail(t!("settings-taskbar-strip-offset-detail"))
+        .into_any_element()
+    }
+
+    pub(super) fn taskbar_strip_visualizer_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let settings = self.settings.read(cx);
+        let on = settings.taskbar_strip_visualizer();
+        let enabled = settings.taskbar_strip();
+        Row::switch(
+            t!("settings-taskbar-strip-visualizer"),
+            Switch::new("taskbar-strip-visualizer", on)
+                .disabled(!enabled)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.update(cx, |settings, cx| {
+                        settings.set_taskbar_strip_visualizer(!on, cx)
+                    });
+                })),
+        )
+        .detail(t!("settings-taskbar-strip-visualizer-detail"))
+        .into_any_element()
+    }
+
+    pub(super) fn taskbar_strip_visualizer_style_row(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let settings = self.settings.read(cx);
+        let chosen = settings.taskbar_strip_visualizer_style();
+        let enabled = settings.taskbar_strip() && settings.taskbar_strip_visualizer();
+        let choices = ui::TabBar::segmented(
+            "taskbar-strip-vis-style",
+            TaskbarVisualizerStyle::ALL
+                .iter()
+                .copied()
+                .map(|style| (style, i18n::lookup(style.key(), None))),
+            chosen,
+            cx.listener(|this, style: &TaskbarVisualizerStyle, _, cx| {
+                let style = *style;
+                this.settings.update(cx, |settings, cx| {
+                    settings.set_taskbar_strip_visualizer_style(style, cx)
+                });
+            }),
+        )
+        .flex_none();
+        Row::new(
+            t!("settings-taskbar-vis-style"),
+            div()
+                .when(!enabled, |this| this.opacity(0.5))
+                .child(choices.name(t!("settings-taskbar-vis-style")))
+                .into_any_element(),
+        )
+        .detail(t!("settings-taskbar-vis-style-detail"))
+        .into_any_element()
+    }
+
+    pub(super) fn taskbar_strip_visualizer_color_row(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let settings = self.settings.read(cx);
+        let chosen = settings.taskbar_strip_visualizer_color();
+        let enabled = settings.taskbar_strip() && settings.taskbar_strip_visualizer();
+        let choices = ui::TabBar::segmented(
+            "taskbar-strip-vis-color",
+            TaskbarVisualizerColor::ALL
+                .iter()
+                .copied()
+                .map(|color| (color, i18n::lookup(color.key(), None))),
+            chosen,
+            cx.listener(|this, color: &TaskbarVisualizerColor, _, cx| {
+                let color = *color;
+                this.settings.update(cx, |settings, cx| {
+                    settings.set_taskbar_strip_visualizer_color(color, cx)
+                });
+            }),
+        )
+        .flex_none();
+        Row::new(
+            t!("settings-taskbar-vis-color"),
+            div()
+                .when(!enabled, |this| this.opacity(0.5))
+                .child(choices.name(t!("settings-taskbar-vis-color")))
+                .into_any_element(),
+        )
+        .detail(t!("settings-taskbar-vis-color-detail"))
+        .into_any_element()
+    }
+
+    pub(super) fn taskbar_strip_visualizer_custom_color_row(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let settings = self.settings.read(cx);
+        let hex = settings.taskbar_strip_visualizer_custom_color().to_owned();
+        let enabled = settings.taskbar_strip() && settings.taskbar_strip_visualizer();
+        let swatch_color = parse_hex_hsla(&hex).unwrap_or(cx.theme().primary);
+        const SWATCHES: [&str; 8] = [
+            "#1db954", // Spotify green
+            "#ff3b30", // YouTube red
+            "#5865f2", // Blurple
+            "#38bdf8", // Sky cyan
+            "#a855f7", // Electric violet
+            "#ff6b6b", // Coral
+            "#f59e0b", // Amber gold
+            "#34d399", // Mint
+        ];
+
+        Row::new(
+            t!("settings-taskbar-vis-custom-color"),
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .when(!enabled, |this| this.opacity(0.5))
+                .children(SWATCHES.iter().enumerate().map(|(i, code)| {
+                    let fill = parse_hex_hsla(code).unwrap_or(cx.theme().primary);
+                    let selected = settings.taskbar_strip_visualizer_color()
+                        == TaskbarVisualizerColor::Custom
+                        && hex.eq_ignore_ascii_case(code);
+                    div()
+                        .id(("vis-swatch", i))
+                        .size(gpui::px(18.))
+                        .rounded_full()
+                        .bg(fill)
+                        .cursor_pointer()
+                        .border_2()
+                        .border_color(match selected {
+                            true => cx.theme().foreground,
+                            false => cx.theme().border.opacity(0.4),
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let val = (*code).to_owned();
+                            this.vis_color_input
+                                .update(cx, |input, cx| input.set_text(val.clone(), cx));
+                            this.settings.update(cx, |settings, cx| {
+                                settings.set_taskbar_strip_visualizer_custom_color(val, cx);
+                                settings.set_taskbar_strip_visualizer_color(
+                                    TaskbarVisualizerColor::Custom,
+                                    cx,
+                                );
+                            });
+                        }))
+                }))
+                .child(
+                    div()
+                        .size(gpui::px(18.))
+                        .rounded(gpui::px(4.))
+                        .bg(swatch_color)
+                        .border_1()
+                        .border_color(cx.theme().border),
+                )
+                .child(div().w(gpui::px(88.)).child(self.vis_color_input.clone()))
+                .into_any_element(),
+        )
+        .detail(t!("settings-taskbar-vis-custom-color-detail"))
+        .into_any_element()
     }
 
     /// When the bar floats as an island, as one segmented control.
@@ -377,6 +698,24 @@ fn stroke(width: f32, thickness: Pixels, fill: Hsla, radius: Pixels) -> Div {
         .h(thickness)
         .rounded(radius)
         .bg(fill)
+}
+
+/// Parses `#RRGGBB` or `RRGGBB` into an `Hsla` color for the custom visualizer swatch preview.
+fn parse_hex_hsla(hex: &str) -> Option<Hsla> {
+    let raw = hex.trim().strip_prefix('#').unwrap_or(hex.trim());
+    if raw.len() != 6 {
+        return None;
+    }
+    let r = u8::from_str_radix(&raw[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&raw[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&raw[4..6], 16).ok()?;
+    Some(gpui::Rgba {
+        r: r as f32 / 255.,
+        g: g as f32 / 255.,
+        b: b as f32 / 255.,
+        a: 1.,
+    }
+    .into())
 }
 
 /// Three muted marks that suggest the playback buttons without drawing the live icons.

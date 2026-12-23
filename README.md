@@ -2,268 +2,86 @@
 
 <img src="./.github/readme-icon.svg" alt="" width="60" height="60">
 
-<h1>Sonora</h1>
+<h1>OnePlayer</h1>
 
 <p align="center">
-  <a href="https://sonorahq.org/changelog">Changelog</a>
-  ·
-  <a href="https://sonorahq.org/docs">Docs</a>
-  ·
-  <a href="https://sonorahq.org/faq">FAQ</a>
+  A feature-rich fork of <a href="https://github.com/sonorahq/sonora">Sonora</a> — a native Rust &amp; GPUI music streaming client.
 </p>
 
-[![Build](https://img.shields.io/github/actions/workflow/status/sonorahq/sonora/release.yml?style=flat-square&label=build)](https://github.com/sonorahq/sonora/actions/workflows/release.yml)
-[![License](https://img.shields.io/github/license/sonorahq/sonora?style=flat-square&label=license&cacheSeconds=3600)](./COPYING)
-![Installs](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fsonora-stats.nolight.dev%2Fcount&query=%24.count&label=Installs&color=blue&style=flat-square)
-\
-[![Discord](https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/a8N8Tx23rV)
-[![Matrix](https://img.shields.io/badge/Matrix-000000?style=for-the-badge&logo=matrix&logoColor=white)](https://matrix.to/#/#sonora:nolight.dev)
-[![Support us](https://img.shields.io/badge/Support_us-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/R5A72AGYNZ)
+[![Build](https://img.shields.io/github/actions/workflow/status/ray2118-chaos/OnePlayer/release.yml?style=flat-square&label=build)](https://github.com/ray2118-chaos/OnePlayer/actions/workflows/release.yml)
+[![Release](https://img.shields.io/github/v/release/ray2118-chaos/OnePlayer?style=flat-square&label=release)](https://github.com/ray2118-chaos/OnePlayer/releases/latest)
+[![License](https://img.shields.io/github/license/ray2118-chaos/OnePlayer?style=flat-square&label=license&cacheSeconds=3600)](./COPYING)
 
-### A native, familiar music streaming client
-
-Stream from your favorite services and play local files — all in one **native** app.
+### Stream from your favorite services, download with yt-dlp, and live-display lyrics &amp; visualizers right on your Windows taskbar.
 </div>
 
 <div align="center">
     <table>
       <tr>
         <td colspan="2">
-          <img width="1660" height="1030" alt="Fullscreen lyrics of The Emptiness Machine" src="./.github/screenshots/now-playing.png" />
+          <img width="1660" height="1030" alt="Fullscreen lyrics" src="./.github/screenshots/now-playing.png" />
         </td>
       </tr>
       <tr>
         <td width="50%">
-          <img width="1660" height="1030" alt="The Eternal Blue album with the queue open" src="./.github/screenshots/album.png" />
+          <img width="1660" height="1030" alt="Album view with queue" src="./.github/screenshots/album.png" />
         </td>
         <td width="50%">
-          <img width="1660" height="1030" alt="The Kinokoteikoku artist page with romanized lyrics" src="./.github/screenshots/artist.png" />
+          <img width="1660" height="1030" alt="Artist view with romanized lyrics" src="./.github/screenshots/artist.png" />
         </td>
       </tr>
     </table>
 </div>
-<div align="center">
-    <sub>
-      Adaptive themes are optional. Everything is (or will be) customizable.
-    </sub>
-</div>
 
-> [!IMPORTANT]
-> **Sonora is not a piracy tool.**
->
-> Sonora is not a platform for obtaining or sharing copyrighted material. We will not implement any functions that can be used to export decrypted streams, DRM licenses, content keys, or to convert protected streams into media files.
->
-> Sonora is not designed to circumvent subscriptions or other restrictions put in place by music streaming platforms. If the service demands that you have a valid subscription in order to play back their tracks, so will Sonora.
->
-> Features aimed at ripping, downloading, distributing, or gaining access to protected streaming content are out of scope for the project.
+## What's Added in OnePlayer
+
+- **Native Windows 10 & 11 Taskbar Mini-Player Strip**
+  - Transparent `UpdateLayeredWindow` strip with UI Automation + Win32 occupancy avoidance (stays clear of Start, Task View, `Links`, centered icons, Argus Monitor, and system tray).
+  - Real-time 60 FPS karaoke word/line lyrics synced directly to `playback.live_position()` with smooth slide animations and horizontal offset adjustment.
+  - Toggleable **Hover track card** (cover art, track info, Prev/Play-Pause/Next, interactive seek bar, Like, Repeat, and Settings gear).
+  - Toggleable **Audio Visualizer** with 4 distinct styles (`Waveform`, segmented LED `Bars` + peak caps, `Dots` LED matrix, filled `Line` ribbon), preset colors, and a **Custom `#RRGGBB` color picker** with quick swatches.
+- **On-Demand `yt-dlp` Downloader Suite**
+  - No bundled 160 MiB binaries — downloads & SHA-256 verifies `yt-dlp` (and optional Deno JS runtime) on demand.
+  - Format selector (`M4A`, `Opus`, `MP3`, `FLAC`, `Original`), custom download folder, filename layouts, `lofty` metadata + JPEG cover art + synced LRC lyrics embedding, concurrency queue, retry, and automatic local library watcher (`notify`).
+  - **Spotify Free Bridge:** Plays and downloads Spotify tracks by matching them automatically through YouTube Music + `yt-dlp` while preserving Spotify metadata, artwork, and lyrics.
+- **Custom App Branding**
+  - Change the **App name** and **App icon** at runtime (**Settings → General → Branding**) using built-in presets (`Sonora`, `Spotify`, `YouTube Music`, `Apple Music`, `SoundCloud`, `Vinyl`) or any custom PNG/ICO/SVG/JPEG image.
+- **Windows Polish**
+  - Dark/light theme-aware native system tray menu, unified library/offline refresh button, and `strip = "symbols"` release builds.
 
 ## Installation
 
-### macOS
+### Windows
 
-Install with [Brew](https://brew.sh/):
-
-```sh
-brew install --cask nolight132/tap/sonora
-```
-
-Or install the [disk image](https://github.com/sonorahq/sonora/releases/latest), which updates itself.
+Download the latest `OnePlayer` Windows build from [Releases](https://github.com/ray2118-chaos/OnePlayer/releases/latest) (built automatically via GitHub Actions).
 
 ### Linux
 
-#### Arch
+Download the latest Linux binary from [Releases](https://github.com/ray2118-chaos/OnePlayer/releases/latest), make it executable, and run it.
 
-Install from the AUR with your AUR helper of choice:
-
-```sh
-yay -S sonora-bin
-```
-
-Or:
+### Building from source
 
 ```sh
-yay -S sonora
+git clone https://github.com/ray2118-chaos/OnePlayer.git
+cd OnePlayer
+cargo build --release --package sonora
 ```
 
-#### Flatpak
+> **Note:** `crates/widevine` compiles C++, so a C++ toolchain is required. On Windows, linking with `rust-lld.exe` significantly speeds up release builds.
 
-```sh
-flatpak install --user https://sonorahq.github.io/sonora/sonora.flatpakref
-```
+## Updates & Source
 
-#### Snap
+This fork checks [ray2118-chaos/OnePlayer Releases](https://github.com/ray2118-chaos/OnePlayer/releases) for updates and links to this repository under **Settings → About**.
 
-Install from the [Snap Store](https://snapcraft.io/sonora): 
+## Maintainers & Credits
 
-```sh
-sudo snap install sonora
-```
-
-#### AppImage
-
-Download from the [latest release](https://github.com/sonorahq/sonora/releases/latest), make it executable and run
-it:
-
-```sh
-chmod +x sonora-*.AppImage
-./sonora-*.AppImage
-```
-
-#### Other distributions
-
-Some distributions package Sonora themselves. [Repology](https://repology.org/project/sonora/versions) lists them.
-
-[![Packaging status](https://repology.org/badge/vertical-allrepos/sonora.svg)](https://repology.org/project/sonora/versions)
-
-### Nix
-
-Pick a channel with the input's ref and install `inputs.sonora.packages.${system}.default`:
-
-```nix
-inputs.sonora.url = "github:sonorahq/sonora/stable";   # the latest release
-inputs.sonora.url = "github:sonorahq/sonora/nightly";  # the nightly
-inputs.sonora.url = "github:sonorahq/sonora";          # main
-```
-
-Every channel is built for x86_64-linux and aarch64-linux and pushed to a binary cache, and `stable` only moves to a
-release once its build is there. Trust the cache and Nix downloads Sonora instead of compiling it:
-
-```nix
-nix.settings = {
-  extra-substituters = [ "https://sonora.cachix.org" ];
-  extra-trusted-public-keys = [ "sonora.cachix.org-1:qbPeDsvZPbwUWHpQS5Oe0bjz5oHAVscHem+MCzwrc9Q=" ];
-};
-```
-
-Building from source on macOS needs Xcode added to the Nix store, because the shaders compile with Apple's Metal compiler.
-
-Configuration with NixOS or Home Manager is provided by the module under `programs.sonora`.
-
-```nix
-{ inputs, ... }: {
-  imports = [ inputs.sonora.nixosModules.default ]; # NixOS
-  # imports = [ inputs.sonora.homeModules.default ]; # Home Manager
-  programs.sonora = {
-    enable = true;
-    settings = {
-      general.provider = "youtube";
-      playback.gapless = true;
-      appearance.theme = "dark";
-    };
-  };
-}
-```
-
-### Windows
-
-#### WinGet
-
-Install with [WinGet](https://github.com/microsoft/winget-cli), which comes with Windows 10 and 11:
-
-```powershell
-winget install SonoraHQ.Sonora
-```
-
-#### Installer
-
-Download and run the [installer](https://github.com/sonorahq/sonora/releases/latest/download/Sonora-Setup.exe),
-or the [ARM installer](https://github.com/sonorahq/sonora/releases/latest/download/Sonora-Setup-arm64.exe)
-on Windows on ARM.
-
-#### Portable
-
-Download the latest `windows-msvc.exe` for your architecture from [Releases](https://github.com/sonorahq/sonora/releases/latest).
-
-### Nightly
-
-[Nightly builds](https://github.com/sonorahq/sonora/releases/tag/nightly-build) are available.
-
-```sh
-brew install --cask nolight132/tap/sonora-nightly
-yay -S sonora-nightly-bin
-nix run github:sonorahq/sonora/nightly
-```
-
-## Community
-
-Feel free to join our [Discord](https://discord.gg/a8N8Tx23rV) server and [Matrix](https://matrix.to/#/#sonora:nolight.dev) space.
-Discord is the primary one, but we do have a Matrix bridge.
-
-## Translations
-
-<!-- i18n:start -->
-
-| Language | Translated | Coverage |
-| --- | --- | --- |
-| English (`en-US`) | 1720/1720 | 100% |
-| Deutsch (`de`) | 1427/1720 | 83% |
-| Español (`es`) | 1673/1720 | 97% |
-| Català (`ca`) | 1432/1720 | 83% |
-| Français (`fr`) | 1399/1720 | 81% |
-| Italiano (`it`) | 1399/1720 | 81% |
-| Bahasa Indonesia (`id`) | 1685/1720 | 98% |
-| 日本語 (`ja`) | 1399/1720 | 81% |
-| 한국어 (`ko`) | 1720/1720 | 100% |
-| Русский (`ru`) | 1478/1720 | 86% |
-| Українська (`uk`) | 1418/1720 | 82% |
-| Polski (`pl`) | 1399/1720 | 81% |
-| Čeština (`cs`) | 1500/1720 | 87% |
-| Português (Brasil) (`pt-BR`) | 1399/1720 | 81% |
-| Português (Portugal) (`pt-PT`) | 1399/1720 | 81% |
-| 简体中文 (`zh-CN`) | 1399/1720 | 81% |
-| 繁體中文 (`zh-TW`) | 1670/1720 | 97% |
-| Türkçe (`tr`) | 1691/1720 | 98% |
-| Shqip (`sq`) | 1399/1720 | 81% |
-| Tiếng Việt (`vi`) | 1399/1720 | 81% |
-| فارسی (`fa`) | 1685/1720 | 98% |
-
-<!-- i18n:end -->
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=sonorahq%2Fsonora&type=date&logscale=&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=sonorahq/sonora&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=sonorahq/sonora&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=sonorahq/sonora&type=date&legend=top-left" />
- </picture>
-</a>
-
-## Credits
-
-Sonora is built with the help of some incredible open-source projects, including:
-
-- [Zed](https://github.com/zed-industries/zed) — a wonderful editor (~~ab~~)used by all core team members. Conveniently provides `gpui` — their native Rust rendering stack.
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp) — certain YouTube ideas implemented in [ytmusic-rs](https://github.com/sonorahq/ytmusic-rs) :)
-
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by
-[SignPath Foundation](https://signpath.org).
-
-The Windows executable and installer are built by GitHub Actions from this repository and signed
-through SignPath. The macOS app and disk image are built the same way, signed with Sonora's
-Developer ID certificate and notarized by Apple.
-
-- Reviewers: members of sonorahq
-- Approvers: [@nolight132](https://github.com/nolight132)
-
-What Sonora sends over the network, and to whom, is described in the
-[privacy policy](docs/PRIVACY.md).
+- **OnePlayer Maintainer:** [@ray2118-chaos](https://github.com/ray2118-chaos)
+- **Upstream Project:** [sonorahq/sonora](https://github.com/sonorahq/sonora) by [@nolight132](https://github.com/nolight132) and all [Sonora Contributors](https://github.com/sonorahq/sonora/graphs/contributors)
+- **Built with:** [Zed / GPUI](https://github.com/zed-industries/zed), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [lofty](https://github.com/Serial-ATA/lofty-rs), and [resvg](https://github.com/linebender/resvg)
 
 ## License
 
-Copyright (C) 2026 Sonora Contributors.
+Copyright (C) 2026 OnePlayer & Sonora Contributors.
 
-Sonora is free software, released under the [GNU General Public License version
-3 or later](COPYING).
-
-Sonora is an unofficial client.
-
-The binary also embeds the [Inter](https://github.com/rsms/inter) typeface (SIL
-Open Font License 1.1) and four interchangeable icon sets:
-[Lucide](https://lucide.dev) (ISC), [Iconoir](https://iconoir.com) (MIT),
-[Remix Icon](https://remixicon.com) 4.8.0 (Apache 2.0) and the
-[Solar](https://www.figma.com/community/file/1166831539721848736) Linear set
-(CC BY 4.0, by 480 Design). Each pack keeps its licence beside its files in
-`assets/icons`. [`docs/THIRD-PARTY.md`](docs/THIRD-PARTY.md) lists every bundled dependency.
+Released under the [GNU General Public License version 3 or later](COPYING).
+This is an unofficial client. See [`docs/THIRD-PARTY.md`](docs/THIRD-PARTY.md) for bundled dependencies and icon packs.
